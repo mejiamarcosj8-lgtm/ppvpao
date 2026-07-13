@@ -21,6 +21,7 @@ import ReportCardView from './ReportCardView';
 import StudentMeritView from './StudentMeritView';
 import DisciplineReportView from './DisciplineReportView';
 import IdCardConsole from './IdCardConsole';
+import { getUserPhoto, getDefaultAvatarForRole } from '../lib/avatars';
 // @ts-ignore
 import logoDuarte from '../assets/images/logo_ppvpa_1783806650263.jpg';
 
@@ -1853,7 +1854,7 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
           {/* User badge */}
           <div className="bg-neutral-900/60 border border-neutral-800/80 rounded-xl p-4 flex items-center space-x-3">
             <img 
-              src={currentUser.fotografia || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=80"} 
+              src={getUserPhoto(currentUser.fotografia, currentUser.role)} 
               alt={currentUser.nombreCompleto} 
               className="w-10 h-10 rounded-full object-cover border border-neutral-700"
               referrerPolicy="no-referrer"
@@ -1948,6 +1949,16 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
               )}
             </button>
 
+            <button
+              onClick={() => setActiveTab('carnets')}
+              className={`w-full text-left px-4 py-3 rounded-lg text-xs font-semibold tracking-wide flex items-center space-x-3 transition-all ${
+                activeTab === 'carnets' ? 'bg-[#5A2D1A] text-white' : 'text-neutral-400 hover:bg-white/5'
+              }`}
+            >
+              <IdCard className="h-4.5 w-4.5 shrink-0 text-[#D4AF37]" />
+              <span>Carnet Escolar</span>
+            </button>
+
             {/* Administrador / Director links */}
             {(currentUser.role === 'admin' || currentUser.role === 'director') && (
               <>
@@ -1960,17 +1971,6 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                   <Users className="h-4.5 w-4.5 shrink-0 text-[#D4AF37]" />
                   <span>Gestionar Usuarios</span>
                 </button>
-                {currentUser.role === 'admin' && (
-                  <button
-                    onClick={() => setActiveTab('carnets')}
-                    className={`w-full text-left px-4 py-3 rounded-lg text-xs font-semibold tracking-wide flex items-center space-x-3 transition-all ${
-                      activeTab === 'carnets' ? 'bg-[#5A2D1A] text-white' : 'text-neutral-400 hover:bg-white/5'
-                    }`}
-                  >
-                    <IdCard className="h-4.5 w-4.5 shrink-0 text-[#D4AF37]" />
-                    <span>Carnets Educativos</span>
-                  </button>
-                )}
                 <button
                   onClick={() => { setActiveTab('cursos'); setSelectedAdminCourseId(null); }}
                   className={`w-full text-left px-4 py-3 rounded-lg text-xs font-semibold tracking-wide flex items-center space-x-3 transition-all ${
@@ -2444,7 +2444,7 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
         )}
 
         {/* TAB: carnets / Generador de Carnets Educativos */}
-        {activeTab === 'carnets' && currentUser.role === 'admin' && (
+        {activeTab === 'carnets' && (
           <div className="space-y-6 animate-fade-in">
             <IdCardConsole 
               currentUser={currentUser} 
@@ -2468,7 +2468,8 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                   setEditingUserId(null);
                   setUserForm({
                     username: '', nombreCompleto: '', role: 'estudiante', correo: '', telefono: '', 
-                    especialidad: '', cursoId: 'crs-sec6', seccion: 'A', matricula: '', tutor: '', sexo: 'Masculino'
+                    especialidad: '', cursoId: 'crs-sec6', seccion: 'A', matricula: '', tutor: '', sexo: 'Masculino',
+                    fotografia: getDefaultAvatarForRole('estudiante')
                   });
                   setShowUserModal(true);
                 }}
@@ -2497,7 +2498,7 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                     {users.map((u) => (
                       <tr key={u.id} className="hover:bg-neutral-900/40">
                         <td className="p-4 flex items-center space-x-3 min-w-[200px]">
-                          <img src={u.fotografia || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=80"} alt={u.nombreCompleto} className="w-9 h-9 rounded-full object-cover shrink-0" referrerPolicy="no-referrer" />
+                          <img src={getUserPhoto(u.fotografia, u.role)} alt={u.nombreCompleto} className="w-9 h-9 rounded-full object-cover shrink-0" referrerPolicy="no-referrer" />
                           <div>
                             <span className="font-bold text-neutral-100 block">{u.nombreCompleto}</span>
                             {u.role === 'padre' ? (
@@ -2556,7 +2557,24 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                     <div className="grid grid-cols-2 gap-4">
                       <div>
                         <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Rol de Acceso</label>
-                        <select value={userForm.role} onChange={(e) => setUserForm({...userForm, role: e.target.value as any})} className="w-full bg-neutral-50 border border-neutral-100 rounded-lg px-3 py-2 text-xs focus:outline-none">
+                        <select 
+                          value={userForm.role} 
+                          onChange={(e) => {
+                            const newRole = e.target.value as any;
+                            const currentPhoto = userForm.fotografia;
+                            const isDefault = !currentPhoto || 
+                              currentPhoto.startsWith('data:image/svg+xml') || 
+                              currentPhoto.includes('unsplash.com') ||
+                              currentPhoto === '';
+                            
+                            setUserForm({
+                              ...userForm,
+                              role: newRole,
+                              fotografia: isDefault ? getDefaultAvatarForRole(newRole) : currentPhoto
+                            });
+                          }} 
+                          className="w-full bg-neutral-50 border border-neutral-100 rounded-lg px-3 py-2 text-xs focus:outline-none"
+                        >
                           <option value="estudiante">Estudiante</option>
                           <option value="padre">Padre / Tutor</option>
                           <option value="docente">Docente</option>
@@ -2659,7 +2677,7 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                                 />
                                 <div className="flex items-center space-x-2">
                                   <img 
-                                    src={student.fotografia || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=80"} 
+                                    src={getUserPhoto(student.fotografia, student.role)} 
                                     alt={student.nombreCompleto} 
                                     className="w-5 h-5 rounded-full object-cover" 
                                   />
@@ -2680,7 +2698,7 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                       <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block">Fotografía del Usuario</label>
                       <div className="flex items-center space-x-4">
                         <img 
-                          src={userForm.fotografia || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=80"} 
+                          src={getUserPhoto(userForm.fotografia, userForm.role || 'estudiante')} 
                           alt="Previsualización" 
                           className="w-12 h-12 rounded-full object-cover border border-neutral-200 shrink-0" 
                           referrerPolicy="no-referrer"

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Eye, EyeOff, ShieldCheck, BookOpen, ArrowLeft, Loader2, KeyRound } from 'lucide-react';
+import { getUserPhoto } from '../lib/avatars';
 
 interface PublicCredentialViewProps {
   userId: string;
@@ -102,7 +103,7 @@ export default function PublicCredentialView({ userId, onBackToHome }: PublicCre
               <div className="relative inline-block mt-2">
                 <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-full overflow-hidden border-2 border-[#D4AF37] shadow-xl mx-auto">
                   <img
-                    src={user.fotografia}
+                    src={getUserPhoto(user.fotografia, user.role)}
                     alt={user.nombreCompleto}
                     className="w-full h-full object-cover"
                     referrerPolicy="no-referrer"

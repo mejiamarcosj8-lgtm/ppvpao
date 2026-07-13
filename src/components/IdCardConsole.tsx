@@ -4,6 +4,7 @@ import {
   Search, Check, Sparkles, Sliders, Palette, Eye, Layout, FileText, 
   BookOpen, CheckSquare, Square, RefreshCcw, Image as ImageIcon
 } from 'lucide-react';
+import { getUserPhoto } from '../lib/avatars';
 
 // @ts-ignore
 import logoPpvpa from '../assets/images/logo_ppvpa_1783806650263.jpg';
@@ -50,6 +51,30 @@ interface IdCardConsoleProps {
   showNotification: (message: string, type: 'success' | 'error') => void;
 }
 
+const roleMap: Record<string, string> = {
+  admin: 'Administrador',
+  director: 'Director',
+  docente: 'Docente',
+  estudiante: 'Estudiante',
+  padre: 'Padre/Tutor',
+  registro: 'Registro',
+  orientacion: 'Orientación'
+};
+
+function getAutomaticUsername(nombreCompleto: string): string {
+  if (!nombreCompleto) return 'usuario';
+  const cleanName = nombreCompleto.trim();
+  const parts = cleanName.split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'usuario';
+  if (parts.length === 1) return parts[0].toLowerCase();
+  
+  const firstInitial = parts[0].charAt(0).toUpperCase();
+  const lastPart = parts[parts.length - 1];
+  const capitalizedLast = lastPart.charAt(0).toUpperCase() + lastPart.slice(1).toLowerCase();
+  
+  return `${firstInitial}. ${capitalizedLast}`;
+}
+
 export default function IdCardConsole({ currentUser, users, courses, showNotification }: IdCardConsoleProps) {
   const [selectedUsers, setSelectedUsers] = useState<User[]>([]);
   const [previewUser, setPreviewUser] = useState<User | null>(null);
@@ -57,7 +82,7 @@ export default function IdCardConsole({ currentUser, users, courses, showNotific
   
   // Search and filters
   const [searchQuery, setSearchQuery] = useState('');
-  const [roleFilter, setRoleFilter] = useState<'todos' | 'estudiante' | 'docente'>('todos');
+  const [roleFilter, setRoleFilter] = useState<string>('todos');
   
   // Templates state
   const [templates, setTemplates] = useState<CarnetTemplate[]>([]);
@@ -104,21 +129,49 @@ export default function IdCardConsole({ currentUser, users, courses, showNotific
     fetchTemplates();
   }, []);
 
-  // Filter students and teachers only (no parents, no admins)
+  // Filter all users based on search and selected role filter
   const eligibleUsers = users.filter(u => {
-    const isEligibleRole = u.role === 'estudiante' || u.role === 'docente';
     const matchesSearch = u.nombreCompleto.toLowerCase().includes(searchQuery.toLowerCase()) || 
                           u.username.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesRole = roleFilter === 'todos' || u.role === roleFilter;
-    return isEligibleRole && matchesSearch && matchesRole;
+    let matchesRole = false;
+    if (roleFilter === 'todos') {
+      matchesRole = true;
+    } else if (roleFilter === 'personal') {
+      matchesRole = u.role !== 'estudiante' && u.role !== 'docente';
+    } else {
+      matchesRole = u.role === roleFilter;
+    }
+    return matchesSearch && matchesRole;
   });
 
+  const isManagement = ['admin', 'director', 'registro', 'orientacion', 'docente'].includes(currentUser.role);
+  
   // Set first user as preview if none selected
   useEffect(() => {
-    if (eligibleUsers.length > 0 && !previewUser) {
-      setPreviewUser(eligibleUsers[0]);
+    if (!previewUser) {
+      if (isManagement) {
+        if (eligibleUsers.length > 0) {
+          setPreviewUser(eligibleUsers[0]);
+        }
+      } else {
+        // If student, select self
+        if (currentUser.role === 'estudiante') {
+          const selfUser = users.find(u => u.id === currentUser.id);
+          setPreviewUser(selfUser || currentUser);
+        } else if (currentUser.role === 'padre') {
+          // If parent, select first linked child
+          if (currentUser.estudiantesVinculadosIds && currentUser.estudiantesVinculadosIds.length > 0) {
+            const firstChild = users.find(u => u.id === currentUser.estudiantesVinculadosIds[0]);
+            setPreviewUser(firstChild || null);
+          } else {
+            setPreviewUser(currentUser);
+          }
+        } else {
+          setPreviewUser(currentUser);
+        }
+      }
     }
-  }, [eligibleUsers, previewUser]);
+  }, [eligibleUsers, previewUser, isManagement, currentUser, users]);
 
   // Handle user select for bulk sheet
   const toggleSelectUser = (user: User) => {
@@ -234,7 +287,12 @@ export default function IdCardConsole({ currentUser, users, courses, showNotific
     if (user.role === 'docente') {
       return user.especialidad || 'Cuerpo Docente';
     }
-    if (!user.cursoId) return 'N/A';
+    if (user.role === 'admin') return 'Administración';
+    if (user.role === 'director') return 'Dirección / Rectoría';
+    if (user.role === 'registro') return 'Registro Académico';
+    if (user.role === 'orientacion') return 'Orientación Educativa';
+    if (user.role === 'padre') return 'Padre / Tutor';
+    if (!user.cursoId) return 'Institución';
     const c = courses.find(course => course.id === user.cursoId);
     return c ? c.nombre : 'Curso N/A';
   };
@@ -246,6 +304,106 @@ export default function IdCardConsole({ currentUser, users, courses, showNotific
   };
 
   const activeTemplate = getActiveTemplate();
+
+  if (!isManagement) {
+    return (
+      <div className="space-y-6 font-sans text-neutral-100 max-w-4xl mx-auto">
+        {/* Banner */}
+        <div className="bg-neutral-900 border border-neutral-800/80 rounded-3xl p-6 sm:p-8 relative overflow-hidden">
+          <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
+            <IdCard className="w-40 h-40 text-[#D4AF37]" />
+          </div>
+          <div className="max-w-2xl space-y-2 relative animate-fade-in">
+            <span className="px-3 py-1 bg-[#5A2D1A]/50 border border-[#D4AF37]/30 text-[#D4AF37] text-[10px] font-bold uppercase tracking-widest rounded-full">
+              Credencial Digital Escolar
+            </span>
+            <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+              {currentUser.role === 'padre' ? 'Credencial de mis Hijos' : 'Mi Carnet Escolar Oficial'}
+            </h2>
+            <p className="text-xs text-neutral-400 font-light leading-relaxed">
+              Consulte su credencial oficial del Politécnico Víctor Pascual Agüero. Puede presentar el código QR en el lector del centro educativo o descargar/imprimir el carnet.
+            </p>
+          </div>
+        </div>
+
+        {/* Parent child switcher */}
+        {currentUser.role === 'padre' && currentUser.estudiantesVinculadosIds && currentUser.estudiantesVinculadosIds.length > 1 && (
+          <div className="bg-neutral-900/40 p-4 rounded-2xl border border-neutral-800/80 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <span className="text-xs font-semibold text-neutral-400">Seleccionar credencial del hijo(a):</span>
+            <div className="flex gap-2 flex-wrap justify-center">
+              {currentUser.estudiantesVinculadosIds.map(childId => {
+                const child = users.find(u => u.id === childId);
+                if (!child) return null;
+                const active = previewUser?.id === childId;
+                return (
+                  <button
+                    key={childId}
+                    onClick={() => setPreviewUser(child)}
+                    className={`px-4 py-2 text-xs font-bold rounded-xl border transition-all ${
+                      active 
+                        ? 'bg-[#5A2D1A] border-[#D4AF37]/40 text-white shadow-md' 
+                        : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    {child.nombreCompleto}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Single Card Workspace */}
+        <div className="bg-neutral-900/60 border border-neutral-800/80 p-6 sm:p-10 rounded-2xl flex flex-col items-center justify-center space-y-8 animate-fade-in">
+          {previewUser ? (
+            <div className="flex flex-col md:flex-row gap-8 items-center justify-center w-full max-w-2xl">
+              {/* Responsive Container to prevent overflow on ultra small devices */}
+              <div className="relative overflow-visible p-2 shrink-0 w-full max-w-[340px] flex justify-center">
+                <span className="absolute -top-3 left-1/2 -translate-x-1/2 sm:left-6 sm:translate-x-0 bg-[#5A2D1A] border border-[#D4AF37]/40 text-[#D4AF37] font-mono text-[9px] font-bold px-2.5 py-1 rounded-full z-10 shadow-md uppercase tracking-wider">
+                  CREDENCIAL OFICIAL
+                </span>
+                <div className="transform scale-[0.85] xs:scale-[0.9] sm:scale-100 origin-center transition-transform">
+                  <IdCardRenderer user={previewUser} template={activeTemplate} courseName={getCourseName(previewUser)} />
+                </div>
+              </div>
+
+              {/* Informational Guidelines & Action button */}
+              <div className="space-y-5 text-left flex-1 min-w-0 w-full">
+                <div className="space-y-2">
+                  <h4 className="text-sm font-bold text-white uppercase tracking-wider font-mono">Detalles de Credencial</h4>
+                  <div className="space-y-2 text-xs text-neutral-400 font-light border-t border-neutral-800/60 pt-2">
+                    <p><strong className="text-neutral-300">Identidad:</strong> {previewUser.nombreCompleto}</p>
+                    <p><strong className="text-neutral-300">Rol:</strong> <span className="capitalize">{roleMap[previewUser.role] || previewUser.role}</span></p>
+                    <p><strong className="text-neutral-300">Especialidad/Curso:</strong> {getCourseName(previewUser)}</p>
+                    <p><strong className="text-neutral-300">Usuario Digital:</strong> <span className="font-mono bg-neutral-950 px-1.5 py-0.5 rounded border border-neutral-800 text-[#D4AF37] font-bold">{getAutomaticUsername(previewUser.nombreCompleto)}</span></p>
+                  </div>
+                </div>
+
+                <div className="p-4 bg-neutral-950 rounded-xl border border-neutral-800/60 space-y-1">
+                  <div className="text-[10px] font-bold text-[#D4AF37] uppercase font-mono tracking-wider">Código QR de Escaneo</div>
+                  <p className="text-[10px] text-neutral-400 leading-normal font-light">
+                    Presente este carnet digital en el lector de la entrada del centro educativo para registrar su asistencia automática, o escanéelo para verificar su estatus.
+                  </p>
+                </div>
+
+                <button
+                  onClick={handlePrint}
+                  className="w-full py-3 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-neutral-950 font-bold text-xs rounded-xl shadow-md transition-all duration-300 hover:scale-[1.01] active:scale-[0.99] flex items-center justify-center gap-2"
+                >
+                  <Printer className="w-4.5 h-4.5" />
+                  <span>Imprimir o Guardar PDF</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="text-center py-20 text-neutral-500 text-xs font-light">
+              No se pudo cargar la credencial. Por favor, contacte a administración.
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 font-sans text-neutral-100">
@@ -272,19 +430,32 @@ export default function IdCardConsole({ currentUser, users, courses, showNotific
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         
         {/* LEFT COLUMN: User list, search, and selection */}
-        <div className="lg:col-span-4 bg-neutral-900/60 border border-neutral-800/80 rounded-2xl flex flex-col h-[700px] overflow-hidden">
+        <div className="lg:col-span-4 bg-neutral-900/60 border border-neutral-800/80 rounded-2xl flex flex-col lg:h-[700px] h-[450px] overflow-hidden">
           
           {/* Header Search Box */}
           <div className="p-4 border-b border-neutral-800/80 space-y-3 shrink-0">
-            <h3 className="text-xs font-bold text-white uppercase tracking-wider font-mono">
-              Listado de Estudiantes y Docentes
-            </h3>
+            <div className="flex justify-between items-center">
+              <h3 className="text-xs font-bold text-white uppercase tracking-wider font-mono">
+                Miembros del Centro
+              </h3>
+              <button
+                onClick={() => {
+                  const selfUser = users.find(u => u.id === currentUser.id);
+                  if (selfUser) setPreviewUser(selfUser);
+                }}
+                className="text-[9px] font-bold text-teal-400 hover:text-teal-300 uppercase tracking-wider flex items-center gap-1 transition-colors"
+                title="Ver mi credencial personal"
+              >
+                <Sparkles className="w-3 h-3" />
+                <span>Mi Carnet</span>
+              </button>
+            </div>
 
             {/* Role Filter tabs */}
-            <div className="grid grid-cols-3 gap-1 bg-neutral-950 p-1 rounded-xl">
+            <div className="grid grid-cols-4 gap-1 bg-neutral-950 p-1 rounded-xl">
               <button
                 onClick={() => setRoleFilter('todos')}
-                className={`py-1.5 text-[10px] font-bold rounded-lg transition-colors ${
+                className={`py-1.5 text-[9px] font-bold rounded-lg transition-colors truncate ${
                   roleFilter === 'todos' ? 'bg-[#5A2D1A] text-white' : 'text-neutral-400 hover:text-white'
                 }`}
               >
@@ -292,7 +463,7 @@ export default function IdCardConsole({ currentUser, users, courses, showNotific
               </button>
               <button
                 onClick={() => setRoleFilter('estudiante')}
-                className={`py-1.5 text-[10px] font-bold rounded-lg transition-colors ${
+                className={`py-1.5 text-[9px] font-bold rounded-lg transition-colors truncate ${
                   roleFilter === 'estudiante' ? 'bg-[#5A2D1A] text-white' : 'text-neutral-400 hover:text-white'
                 }`}
               >
@@ -300,11 +471,19 @@ export default function IdCardConsole({ currentUser, users, courses, showNotific
               </button>
               <button
                 onClick={() => setRoleFilter('docente')}
-                className={`py-1.5 text-[10px] font-bold rounded-lg transition-colors ${
+                className={`py-1.5 text-[9px] font-bold rounded-lg transition-colors truncate ${
                   roleFilter === 'docente' ? 'bg-[#5A2D1A] text-white' : 'text-neutral-400 hover:text-white'
                 }`}
               >
                 Maestros
+              </button>
+              <button
+                onClick={() => setRoleFilter('personal')}
+                className={`py-1.5 text-[9px] font-bold rounded-lg transition-colors truncate ${
+                  roleFilter === 'personal' ? 'bg-[#5A2D1A] text-white' : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                Personal
               </button>
             </div>
 
@@ -378,7 +557,7 @@ export default function IdCardConsole({ currentUser, users, courses, showNotific
 
                       {/* Photo */}
                       <img
-                        src={user.fotografia || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'}
+                        src={getUserPhoto(user.fotografia, user.role)}
                         alt={user.nombreCompleto}
                         className="w-8 h-8 rounded-full object-cover border border-neutral-700/50"
                         referrerPolicy="no-referrer"
@@ -387,7 +566,7 @@ export default function IdCardConsole({ currentUser, users, courses, showNotific
                       <div className="min-w-0">
                         <p className="text-xs font-bold text-white truncate">{user.nombreCompleto}</p>
                         <p className="text-[10px] text-neutral-400 flex items-center gap-1">
-                          <span className="font-mono">{user.username}</span>
+                          <span className="font-mono text-[#D4AF37] font-semibold">{getAutomaticUsername(user.nombreCompleto)}</span>
                           <span>•</span>
                           <span className="truncate">{getCourseName(user)}</span>
                         </p>
@@ -395,9 +574,17 @@ export default function IdCardConsole({ currentUser, users, courses, showNotific
                     </div>
 
                     <span className={`px-2 py-0.5 rounded-full text-[8px] font-bold uppercase shrink-0 font-mono ${
-                      user.role === 'estudiante' ? 'bg-[#5A2D1A]/30 text-[#D4AF37]' : 'bg-amber-400/10 text-amber-400'
+                      user.role === 'estudiante' 
+                        ? 'bg-[#5A2D1A]/30 text-[#D4AF37]' 
+                        : user.role === 'docente'
+                        ? 'bg-amber-400/10 text-amber-400'
+                        : user.role === 'admin'
+                        ? 'bg-red-400/10 text-red-400'
+                        : user.role === 'director'
+                        ? 'bg-purple-400/10 text-purple-400'
+                        : 'bg-blue-400/10 text-blue-400'
                     }`}>
-                      {user.role === 'estudiante' ? 'Est.' : 'Maes.'}
+                      {user.role === 'estudiante' ? 'Est.' : user.role === 'docente' ? 'Maes.' : user.role === 'admin' ? 'Adm.' : user.role === 'director' ? 'Dir.' : 'Pers.'}
                     </span>
                   </div>
                 );
@@ -1018,7 +1205,7 @@ function IdCardRenderer({ user, template, courseName }: IdCardRendererProps) {
           }}
         >
           <img 
-            src={user.fotografia || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'} 
+            src={getUserPhoto(user.fotografia, user.role)} 
             alt={user.nombreCompleto} 
             className="w-full h-full object-cover"
             referrerPolicy="no-referrer"
@@ -1067,7 +1254,7 @@ function IdCardRenderer({ user, template, courseName }: IdCardRendererProps) {
           }}
         >
           <span className="block text-[7.5px] font-sans font-semibold uppercase tracking-wider opacity-60">Usuario:</span>
-          <span>{user.username}</span>
+          <span>{getAutomaticUsername(user.nombreCompleto)}</span>
         </div>
 
         {/* Dynamic QR Code overlay */}
@@ -1182,7 +1369,7 @@ function IdCardRenderer({ user, template, courseName }: IdCardRendererProps) {
       {/* 4. Large Circular Profile Picture overlapping teal and white sections */}
       <div className="absolute left-[20px] top-[15px] w-[80px] h-[80px] rounded-full border-[3px] border-white shadow-md overflow-hidden bg-neutral-100 z-20">
         <img 
-          src={user.fotografia || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'} 
+          src={getUserPhoto(user.fotografia, user.role)} 
           alt={user.nombreCompleto} 
           className="w-full h-full object-cover"
           referrerPolicy="no-referrer"
@@ -1220,13 +1407,13 @@ function IdCardRenderer({ user, template, courseName }: IdCardRendererProps) {
           <span className="font-bold text-neutral-500">Rol:</span>
           <span className="font-semibold text-neutral-400">:</span>
           <span className="font-bold text-teal-700 capitalize">
-            {user.role === 'docente' ? 'Docente' : user.role === 'admin' ? 'Administrador' : 'Estudiante'}
+            {roleMap[user.role] || user.role}
           </span>
 
           <span className="font-bold text-neutral-500">Usuario:</span>
           <span className="font-semibold text-neutral-400">:</span>
           <span className="font-mono font-bold text-neutral-800 text-[8.5px]">
-            {user.username}
+            {getAutomaticUsername(user.nombreCompleto)}
           </span>
 
           <span className="font-bold text-neutral-500">Teléfono:</span>

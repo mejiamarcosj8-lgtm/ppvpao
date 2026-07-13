@@ -54,44 +54,27 @@ body {
 
 /* Print Stylesheet for High Fidelity Report Printing */
 @media print {
-  /* Hide the rest of the application structure, sidebar, buttons, etc. */
-  body * {
-    visibility: hidden;
+  /* Reset the body's background during print */
+  body {
+    background-color: white !important;
+    color: black !important;
   }
 
-  /* Isolate the document container and make it visible */
-  #reporte-asistencia-institucional,
-  #reporte-asistencia-institucional *,
-  #reporte-citacion-institucional,
-  #reporte-citacion-institucional *,
-  #print-canvas,
-  #print-canvas *,
+  /* Hide standard web layout elements of the app to avoid interference */
+  #root > :not(#carnet-print-portal):not(#reporte-asistencia-institucional):not(#reporte-citacion-institucional):not(#print-canvas) {
+    display: none !important;
+  }
+
+  /* Force print portal elements to occupy the full page and remain visible */
   #carnet-print-portal,
-  #carnet-print-portal * {
-    visibility: visible !important;
-  }
-
-  /* Position the printable report at the top left of the print area */
   #reporte-asistencia-institucional,
   #reporte-citacion-institucional,
   #print-canvas {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
-    margin: 0 !important;
-    padding: 2rem !important;
-    border: none !important;
-    box-shadow: none !important;
-    background: white !important;
-    color: #111827 !important;
-  }
-
-  #carnet-print-portal {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
+    display: block !important;
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
     border: none !important;
@@ -99,10 +82,12 @@ body {
     background: white !important;
   }
 
-  /* Reset the body's dark or neutral background during print */
-  body {
-    background-color: white !important;
-    color: black !important;
+  /* Specific padding for reports */
+  #reporte-asistencia-institucional,
+  #reporte-citacion-institucional,
+  #print-canvas {
+    padding: 2rem !important;
+    color: #111827 !important;
   }
 
   /* Keep exact colors, backgrounds, and badges active in printed paper */
