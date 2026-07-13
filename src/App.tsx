@@ -18,11 +18,13 @@ import AuthScreen from './components/AuthScreen';
 import ERPDashboard from './components/ERP_Dashboard';
 import PascualBot from './components/PascualBot';
 import { NotFoundPage, MaintenancePage } from './components/ErrorPages';
+import PublicCredentialView from './components/PublicCredentialView';
 import { User as UserType, UserRole } from './types';
 import { BookOpen, ShieldAlert, Search, X, ChevronRight, FileText } from 'lucide-react';
 
 export default function App() {
-  const [view, setView] = useState<'web' | 'portal' | '404' | 'maintenance'>('web');
+  const [view, setView] = useState<'web' | 'portal' | '404' | 'maintenance' | 'public-credential'>('web');
+  const [publicCredentialId, setPublicCredentialId] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<UserType | null>(() => {
     try {
       const savedUser = localStorage.getItem('juan_pablo_duarte_user');
@@ -40,6 +42,15 @@ export default function App() {
   const [newsList, setNewsList] = useState<any[]>([]);
   const [usersList, setUsersList] = useState<any[]>([]);
   const [landingData, setLandingData] = useState<any>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const idParam = params.get('id') || params.get('consulta');
+    if (idParam) {
+      setPublicCredentialId(idParam);
+      setView('public-credential');
+    }
+  }, []);
 
   useEffect(() => {
     // Load lists for real-time search engine
@@ -132,6 +143,22 @@ export default function App() {
       }
     }, 100);
   };
+
+  // Public Credential QR code Verification Screen
+  if (view === 'public-credential' && publicCredentialId) {
+    return (
+      <PublicCredentialView 
+        userId={publicCredentialId} 
+        onBackToHome={() => {
+          setPublicCredentialId(null);
+          try {
+            window.history.replaceState({}, document.title, window.location.pathname);
+          } catch (e) {}
+          setView('web');
+        }}
+      />
+    );
+  }
 
   // If logged in, show ERP Dashboard
   if (currentUser) {

@@ -36,7 +36,10 @@ service cloud.firestore {
         "landingData",
         "observations",
         "citations",
-        "suggestions"
+        "suggestions",
+        "comunicaciones",
+        "pushSubscriptions",
+        "carnetTemplates"
       ];
     }
 

@@ -109,9 +109,9 @@ export default function AboutUs() {
     mission: "Proveer una educación técnico-profesional integral, innovadora y de calidad que promueva el desarrollo del pensamiento crítico, las habilidades científicas y el fomento de valores cívicos.",
     vision: "Ser reconocidos a nivel nacional como un politécnico modelo en formación técnica, uso de tecnologías avanzadas y excelencia ética.",
     history: "Establecido como un centro de excelencia, nacimos para responder a la necesidad de capacitación tecnológica e industrial, honrando el legado del Prof. Víctor Pascual Agüero.",
-    directorName: "Dra. Altagracia Mercedes",
-    directorRole: "Directora General / Ph.D en Educación",
-    directorPhoto: "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80",
+    directorName: "Dr. Alejandro Mercedes",
+    directorRole: "Director General / Ph.D en Educación",
+    directorPhoto: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80",
     directorMsg: "Estimada comunidad educativa, nos honra darles la bienvenida a este espacio virtual. Nuestra labor diaria se fundamenta en un compromiso irrenunciable con la ciencia, el desarrollo y la excelencia técnica.",
     values: [
       { name: 'Ciencia y Desarrollo', desc: 'Fomentamos el pensamiento científico, la innovación técnica y el progreso industrial de la nación.' },
@@ -173,7 +173,7 @@ export default function AboutUs() {
             <div className="flex items-center space-x-4 mb-4">
               <img 
                 src={info.directorPhoto} 
-                alt={`Directora ${info.directorName}`} 
+                alt={`Director ${info.directorName}`} 
                 className="w-16 h-16 rounded-full object-cover border-2 border-[#102A43] shadow-sm shrink-0"
                 referrerPolicy="no-referrer"
               />

@@ -7,7 +7,8 @@ import React, { useState } from 'react';
 import { 
   AlertCircle, Trash, RotateCcw, FileText, CheckCircle, Search, 
   User, Filter, Plus, Calendar, Clock, Download, X, Printer, 
-  ShieldAlert, BookOpen, AlertTriangle, Check, Award, Loader2
+  ShieldAlert, BookOpen, AlertTriangle, Check, Award, Loader2,
+  FileDown
 } from 'lucide-react';
 import { User as UserType, Course, Observation, Citation, ObservationImportance } from '../types';
 // @ts-ignore
@@ -391,6 +392,70 @@ export default function DisciplineReportView({
     } catch (error) {
       console.error(error);
       showNotification('Error al exportar a Word.', 'error');
+    }
+  };
+
+  const handleDownloadHtml = () => {
+    try {
+      const element = document.getElementById('reporte-citacion-institucional');
+      if (!element) {
+        showNotification('Error: No se encontró el reporte para exportar.', 'error');
+        return;
+      }
+      
+      const htmlContent = element.innerHTML;
+      const fullHtml = `
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reporte de Citación y Situación Conductual</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @media print {
+      body { background: white !important; color: black !important; padding: 0 !important; }
+      .no-print { display: none !important; }
+      #print-canvas { border: none !important; box-shadow: none !important; padding: 0 !important; margin: 0 !important; max-width: 100% !important; }
+    }
+  </style>
+</head>
+<body class="bg-neutral-100 py-10 px-4">
+  <div class="max-w-4xl mx-auto mb-6 flex justify-between items-center no-print">
+    <div class="text-xs text-neutral-500">
+      <strong>Modo de impresión:</strong> Este reporte de citación es oficial. Puede guardarlo como PDF o imprimirlo.
+    </div>
+    <div class="flex gap-3">
+      <button onclick="window.close()" class="px-4 py-2 bg-neutral-600 hover:bg-neutral-700 text-white font-semibold rounded-xl text-xs transition-colors cursor-pointer">
+        Cerrar pestaña
+      </button>
+      <button onclick="window.print()" class="px-5 py-2.5 bg-[#102A43] hover:bg-[#243B53] text-white font-bold rounded-xl text-xs uppercase tracking-wider transition-all cursor-pointer shadow-lg shadow-[#102A43]/20 flex items-center space-x-2">
+        <span>🖨️ Imprimir o Guardar PDF</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="bg-white text-neutral-900 p-8 sm:p-12 rounded-3xl shadow-xl max-w-4xl mx-auto border border-neutral-200">
+    \${htmlContent}
+  </div>
+</body>
+</html>
+      `;
+
+      const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `Reporte_Citacion_\${activeCitationForPrint?.estudianteNombre.replace(/\\s+/g, '_') || 'Estudiante'}.html`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      
+      showNotification('¡Reporte conductual (.html) descargado con éxito! Ábralo en su navegador para imprimirlo sin restricciones.', 'success');
+    } catch (error) {
+      console.error(error);
+      showNotification('Error al exportar a HTML.', 'error');
     }
   };
 
@@ -1035,14 +1100,23 @@ export default function DisciplineReportView({
               <div className="flex flex-wrap gap-2">
                 <button
                   onClick={handleDownloadDoc}
-                  className="px-4 py-2 bg-[#102A43] hover:bg-[#243B53] text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all flex items-center space-x-2 shadow-sm"
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all flex items-center space-x-2 shadow-sm cursor-pointer"
+                  title="Descargar como documento de Microsoft Word editable (.doc)"
                 >
                   <Download className="h-4 w-4" />
                   <span>Descargar Word (.doc)</span>
                 </button>
                 <button
+                  onClick={handleDownloadHtml}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all flex items-center space-x-2 shadow-sm cursor-pointer"
+                  title="Descargar como página web independiente para imprimir sin restricciones"
+                >
+                  <FileDown className="h-4 w-4" />
+                  <span>Descargar HTML (.html)</span>
+                </button>
+                <button
                   onClick={handlePrint}
-                  className="px-4 py-2 bg-neutral-900 hover:bg-neutral-800 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all flex items-center space-x-2 shadow-sm"
+                  className="px-4 py-2 bg-neutral-900 hover:bg-neutral-800 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all flex items-center space-x-2 shadow-sm cursor-pointer"
                 >
                   <Printer className="h-4 w-4" />
                   <span>Imprimir / PDF</span>

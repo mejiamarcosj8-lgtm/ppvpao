@@ -61,12 +61,20 @@ body {
 
   /* Isolate the document container and make it visible */
   #reporte-asistencia-institucional,
-  #reporte-asistencia-institucional * {
-    visibility: visible;
+  #reporte-asistencia-institucional *,
+  #reporte-citacion-institucional,
+  #reporte-citacion-institucional *,
+  #print-canvas,
+  #print-canvas *,
+  #carnet-print-portal,
+  #carnet-print-portal * {
+    visibility: visible !important;
   }
 
   /* Position the printable report at the top left of the print area */
-  #reporte-asistencia-institucional {
+  #reporte-asistencia-institucional,
+  #reporte-citacion-institucional,
+  #print-canvas {
     position: absolute;
     left: 0;
     top: 0;
@@ -77,6 +85,18 @@ body {
     box-shadow: none !important;
     background: white !important;
     color: #111827 !important;
+  }
+
+  #carnet-print-portal {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: white !important;
   }
 
   /* Reset the body's dark or neutral background during print */

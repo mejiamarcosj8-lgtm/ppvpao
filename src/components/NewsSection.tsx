@@ -11,6 +11,7 @@ export default function NewsSection() {
   const [news, setNews] = useState<NewsItem[]>([]);
   const [selectedNews, setSelectedNews] = useState<NewsItem | null>(null);
   const [loading, setLoading] = useState(true);
+  const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
     fetch('/api/news')
@@ -24,6 +25,8 @@ export default function NewsSection() {
         setLoading(false);
       });
   }, []);
+
+  const displayedNews = showAll ? news : news.slice(0, 4);
 
   return (
     <section id="noticias" className="py-24 bg-white text-neutral-900 scroll-mt-10">
@@ -48,59 +51,73 @@ export default function NewsSection() {
             <span className="block mt-4 text-xs text-neutral-500 font-medium">Cargando comunicados...</span>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-            {news.map((item) => (
-              <div 
-                key={item.id} 
-                className="bg-neutral-50 border border-neutral-100 hover:border-[#5A2D1A]/10 rounded-2xl overflow-hidden shadow-xs hover:shadow-md transition-all duration-300 flex flex-col justify-between"
-              >
-                <div>
-                  <div className="aspect-video relative overflow-hidden bg-neutral-200">
-                    <img
-                      src={item.imagen}
-                      alt={item.titulo}
-                      className="w-full h-full object-cover transform hover:scale-102 transition-transform duration-500"
-                      referrerPolicy="no-referrer"
-                    />
-                    <div className="absolute top-4 left-4 bg-[#D4AF37] text-[#3F1D10] text-[9px] font-bold uppercase tracking-widest px-2.5 py-1 rounded-md shadow-sm">
-                      Comunicado
-                    </div>
-                  </div>
-
-                  <div className="p-6 space-y-4">
-                    {/* Meta */}
-                    <div className="flex items-center space-x-4 text-[10px] text-neutral-400 font-medium">
-                      <div className="flex items-center space-x-1">
-                        <Calendar className="h-3.5 w-3.5" />
-                        <span>{item.fecha}</span>
-                      </div>
-                      <div className="flex items-center space-x-1">
-                        <User className="h-3.5 w-3.5" />
-                        <span>{item.autor}</span>
+          <div className="space-y-12">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+              {displayedNews.map((item) => (
+                <div 
+                  key={item.id} 
+                  className="bg-neutral-50 border border-neutral-100 hover:border-[#5A2D1A]/10 rounded-2xl overflow-hidden shadow-xs hover:shadow-md transition-all duration-300 flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="aspect-video relative overflow-hidden bg-neutral-200">
+                      <img
+                        src={item.imagen}
+                        alt={item.titulo}
+                        className="w-full h-full object-cover transform hover:scale-102 transition-transform duration-500"
+                        referrerPolicy="no-referrer"
+                      />
+                      <div className="absolute top-4 left-4 bg-[#D4AF37] text-[#3F1D10] text-[9px] font-bold uppercase tracking-widest px-2.5 py-1 rounded-md shadow-sm">
+                        Comunicado
                       </div>
                     </div>
 
-                    <h3 className="font-display font-bold text-base text-neutral-800 leading-snug line-clamp-2">
-                      {item.titulo}
-                    </h3>
+                    <div className="p-6 space-y-4">
+                      {/* Meta */}
+                      <div className="flex items-center space-x-4 text-[10px] text-neutral-400 font-medium">
+                        <div className="flex items-center space-x-1">
+                          <Calendar className="h-3.5 w-3.5" />
+                          <span>{item.fecha}</span>
+                        </div>
+                        <div className="flex items-center space-x-1">
+                          <User className="h-3.5 w-3.5" />
+                          <span>{item.autor}</span>
+                        </div>
+                      </div>
 
-                    <p className="text-xs text-neutral-500 font-light leading-relaxed line-clamp-3">
-                      {item.resumen}
-                    </p>
+                      <h3 className="font-display font-bold text-base text-neutral-800 leading-snug line-clamp-2">
+                        {item.titulo}
+                      </h3>
+
+                      <p className="text-xs text-neutral-500 font-light leading-relaxed line-clamp-3">
+                        {item.resumen}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="px-6 pb-6 pt-2">
+                    <button
+                      onClick={() => setSelectedNews(item)}
+                      className="flex items-center space-x-1.5 text-xs font-bold text-[#5A2D1A] hover:text-[#7D4229] transition-colors"
+                    >
+                      <span>Leer comunicado completo</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 </div>
+              ))}
+            </div>
 
-                <div className="px-6 pb-6 pt-2">
-                  <button
-                    onClick={() => setSelectedNews(item)}
-                    className="flex items-center space-x-1.5 text-xs font-bold text-[#5A2D1A] hover:text-[#7D4229] transition-colors"
-                  >
-                    <span>Leer comunicado completo</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </button>
-                </div>
+            {news.length > 4 && (
+              <div className="text-center pt-4">
+                <button
+                  onClick={() => setShowAll(!showAll)}
+                  className="inline-flex items-center space-x-2 bg-[#5A2D1A] hover:bg-[#7D4229] text-white px-6 py-3 rounded-xl text-xs font-semibold uppercase tracking-wider transition-colors shadow-md"
+                >
+                  <Newspaper className="h-4 w-4" />
+                  <span>{showAll ? 'Ver menos noticias' : 'Ver más noticias'}</span>
+                </button>
               </div>
-            ))}
+            )}
           </div>
         )}
 

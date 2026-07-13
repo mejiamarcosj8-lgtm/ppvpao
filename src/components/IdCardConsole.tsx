@@ -1,0 +1,1264 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { 
+  IdCard, Printer, Download, Upload, Plus, Trash2, Save, Undo, 
+  Search, Check, Sparkles, Sliders, Palette, Eye, Layout, FileText, 
+  BookOpen, CheckSquare, Square, RefreshCcw, Image as ImageIcon
+} from 'lucide-react';
+
+// @ts-ignore
+import logoPpvpa from '../assets/images/logo_ppvpa_1783806650263.jpg';
+
+interface User {
+  id: string;
+  username: string;
+  nombreCompleto: string;
+  role: string;
+  correo: string;
+  telefono: string;
+  fotografia: string;
+  cursoId?: string;
+  password?: string;
+  especialidad?: string;
+}
+
+interface Course {
+  id: string;
+  nombre: string;
+}
+
+interface CarnetTemplate {
+  id: string;
+  nombre: string;
+  tipo: 'estudiante' | 'docente' | 'todos';
+  imagenFondo: string; // Base64
+  textColor: string;
+  accentColor: string;
+  esDefault: boolean;
+  coords: {
+    photoX: number; photoY: number; photoW: number; photoH: number;
+    nameX: number; nameY: number;
+    courseX: number; courseY: number;
+    usernameX: number; usernameY: number;
+    qrX: number; qrY: number; qrSize: number;
+  };
+}
+
+interface IdCardConsoleProps {
+  currentUser: any;
+  users: any[];
+  courses: Course[];
+  showNotification: (message: string, type: 'success' | 'error') => void;
+}
+
+export default function IdCardConsole({ currentUser, users, courses, showNotification }: IdCardConsoleProps) {
+  const [selectedUsers, setSelectedUsers] = useState<User[]>([]);
+  const [previewUser, setPreviewUser] = useState<User | null>(null);
+  const [activeSubTab, setActiveSubTab] = useState<'single' | 'sheet' | 'templates'>('single');
+  
+  // Search and filters
+  const [searchQuery, setSearchQuery] = useState('');
+  const [roleFilter, setRoleFilter] = useState<'todos' | 'estudiante' | 'docente'>('todos');
+  
+  // Templates state
+  const [templates, setTemplates] = useState<CarnetTemplate[]>([]);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('default');
+  const [loadingTemplates, setLoadingTemplates] = useState(false);
+  
+  // New template editor state
+  const [newTplName, setNewTplName] = useState('');
+  const [newTplType, setNewTplType] = useState<'estudiante' | 'docente' | 'todos'>('todos');
+  const [newTplBg, setNewTplBg] = useState('');
+  const [newTplTextColor, setNewTplTextColor] = useState('#5a2d1a');
+  const [newTplAccentColor, setNewTplAccentColor] = useState('#d4af37');
+  const [newTplIsDefault, setNewTplIsDefault] = useState(false);
+  
+  // Custom offsets
+  const [coords, setCoords] = useState({
+    photoX: 10, photoY: 30, photoW: 30, photoH: 35,
+    nameX: 50, nameY: 42,
+    courseX: 50, courseY: 52,
+    usernameX: 50, usernameY: 62,
+    qrX: 74, qrY: 30, qrSize: 20
+  });
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const printSheetRef = useRef<HTMLDivElement>(null);
+
+  // Load templates on mount
+  const fetchTemplates = () => {
+    setLoadingTemplates(true);
+    fetch('/api/carnet-templates')
+      .then(res => res.json())
+      .then(data => {
+        setTemplates(data || []);
+      })
+      .catch(err => {
+        console.error('Error fetching carnet templates:', err);
+      })
+      .finally(() => {
+        setLoadingTemplates(false);
+      });
+  };
+
+  useEffect(() => {
+    fetchTemplates();
+  }, []);
+
+  // Filter students and teachers only (no parents, no admins)
+  const eligibleUsers = users.filter(u => {
+    const isEligibleRole = u.role === 'estudiante' || u.role === 'docente';
+    const matchesSearch = u.nombreCompleto.toLowerCase().includes(searchQuery.toLowerCase()) || 
+                          u.username.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesRole = roleFilter === 'todos' || u.role === roleFilter;
+    return isEligibleRole && matchesSearch && matchesRole;
+  });
+
+  // Set first user as preview if none selected
+  useEffect(() => {
+    if (eligibleUsers.length > 0 && !previewUser) {
+      setPreviewUser(eligibleUsers[0]);
+    }
+  }, [eligibleUsers, previewUser]);
+
+  // Handle user select for bulk sheet
+  const toggleSelectUser = (user: User) => {
+    const isSelected = selectedUsers.some(u => u.id === user.id);
+    if (isSelected) {
+      setSelectedUsers(selectedUsers.filter(u => u.id !== user.id));
+    } else {
+      if (selectedUsers.length >= 6) {
+        showNotification('El acta de carnets admite un máximo de 6 carnets por hoja de impresión.', 'error');
+        return;
+      }
+      setSelectedUsers([...selectedUsers, user]);
+    }
+  };
+
+  // Select all or first 6 visible
+  const selectFirst6 = () => {
+    const first6 = eligibleUsers.slice(0, 6);
+    setSelectedUsers(first6);
+    showNotification(`Se han seleccionado los primeros ${first6.length} usuarios para el acta.`, 'success');
+  };
+
+  const clearSelection = () => {
+    setSelectedUsers([]);
+  };
+
+  // File Upload to Base64
+  const handleBgUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        setNewTplBg(reader.result as string);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  // Save Template
+  const handleSaveTemplate = async () => {
+    if (!newTplName) {
+      showNotification('Por favor ingrese un nombre para el diseño/modelo.', 'error');
+      return;
+    }
+
+    const payload = {
+      template: {
+        nombre: newTplName,
+        tipo: newTplType,
+        imagenFondo: newTplBg,
+        textColor: newTplTextColor,
+        accentColor: newTplAccentColor,
+        esDefault: newTplIsDefault,
+        coords: coords
+      },
+      creator: currentUser.username
+    };
+
+    try {
+      const res = await fetch('/api/carnet-templates/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (data.success) {
+        showNotification('Diseño de carnet guardado correctamente.', 'success');
+        fetchTemplates();
+        // Reset form
+        setNewTplName('');
+        setNewTplBg('');
+        setNewTplIsDefault(false);
+      } else {
+        showNotification(data.message || 'Error al guardar el diseño.', 'error');
+      }
+    } catch (e) {
+      showNotification('Error de conexión con el servidor.', 'error');
+    }
+  };
+
+  // Delete Template
+  const handleDeleteTemplate = async (id: string) => {
+    if (!window.confirm('¿Está seguro de que desea eliminar este modelo de carnet?')) return;
+    
+    try {
+      const res = await fetch('/api/carnet-templates/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, modifier: currentUser.username })
+      });
+      const data = await res.json();
+      if (data.success) {
+        showNotification('Modelo eliminado con éxito.', 'success');
+        if (selectedTemplateId === id) {
+          setSelectedTemplateId('default');
+        }
+        fetchTemplates();
+      } else {
+        showNotification(data.message || 'Error al eliminar.', 'error');
+      }
+    } catch (e) {
+      showNotification('Error al eliminar el modelo.', 'error');
+    }
+  };
+
+  // Trigger Print Dialog
+  const handlePrint = () => {
+    window.print();
+  };
+
+  // Resolve Course name
+  const getCourseName = (user: User) => {
+    if (user.role === 'docente') {
+      return user.especialidad || 'Cuerpo Docente';
+    }
+    if (!user.cursoId) return 'N/A';
+    const c = courses.find(course => course.id === user.cursoId);
+    return c ? c.nombre : 'Curso N/A';
+  };
+
+  // Get active template
+  const getActiveTemplate = () => {
+    if (selectedTemplateId === 'default') return null;
+    return templates.find(t => t.id === selectedTemplateId) || null;
+  };
+
+  const activeTemplate = getActiveTemplate();
+
+  return (
+    <div className="space-y-6 font-sans text-neutral-100">
+      
+      {/* Tab Header Banner */}
+      <div className="bg-neutral-900 border border-neutral-800/80 rounded-3xl p-6 sm:p-8 relative overflow-hidden">
+        <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
+          <IdCard className="w-40 h-40 text-[#D4AF37]" />
+        </div>
+        <div className="max-w-2xl space-y-2 relative">
+          <span className="px-3 py-1 bg-[#5A2D1A]/50 border border-[#D4AF37]/30 text-[#D4AF37] text-[10px] font-bold uppercase tracking-widest rounded-full">
+            Consola del Administrador
+          </span>
+          <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+            Generador de Carnets Educativos & Credenciales
+          </h2>
+          <p className="text-xs text-neutral-400 font-light leading-relaxed">
+            Gestione plantillas oficiales de identificación y genere carnets individuales o en actas de impresión de hasta 6 unidades. Cada carnet incluye un código QR que enlaza de manera segura a las credenciales del portal del estudiante o docente.
+          </p>
+        </div>
+      </div>
+
+      {/* Main Container */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        
+        {/* LEFT COLUMN: User list, search, and selection */}
+        <div className="lg:col-span-4 bg-neutral-900/60 border border-neutral-800/80 rounded-2xl flex flex-col h-[700px] overflow-hidden">
+          
+          {/* Header Search Box */}
+          <div className="p-4 border-b border-neutral-800/80 space-y-3 shrink-0">
+            <h3 className="text-xs font-bold text-white uppercase tracking-wider font-mono">
+              Listado de Estudiantes y Docentes
+            </h3>
+
+            {/* Role Filter tabs */}
+            <div className="grid grid-cols-3 gap-1 bg-neutral-950 p-1 rounded-xl">
+              <button
+                onClick={() => setRoleFilter('todos')}
+                className={`py-1.5 text-[10px] font-bold rounded-lg transition-colors ${
+                  roleFilter === 'todos' ? 'bg-[#5A2D1A] text-white' : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                Todos
+              </button>
+              <button
+                onClick={() => setRoleFilter('estudiante')}
+                className={`py-1.5 text-[10px] font-bold rounded-lg transition-colors ${
+                  roleFilter === 'estudiante' ? 'bg-[#5A2D1A] text-white' : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                Estudiantes
+              </button>
+              <button
+                onClick={() => setRoleFilter('docente')}
+                className={`py-1.5 text-[10px] font-bold rounded-lg transition-colors ${
+                  roleFilter === 'docente' ? 'bg-[#5A2D1A] text-white' : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                Maestros
+              </button>
+            </div>
+
+            {/* Input search */}
+            <div className="relative">
+              <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-neutral-500" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar por nombre o usuario..."
+                className="w-full bg-neutral-950 text-xs border border-neutral-800 rounded-xl pl-9 pr-4 py-2 text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-[#D4AF37]/40 font-light"
+              />
+            </div>
+
+            {/* Quick Actions */}
+            <div className="flex justify-between items-center text-[10px] text-neutral-400">
+              <span>Seleccionados para Acta: <strong>{selectedUsers.length} / 6</strong></span>
+              <div className="flex gap-2">
+                <button 
+                  onClick={selectFirst6} 
+                  className="hover:text-[#D4AF37] font-semibold transition-colors"
+                >
+                  Elegir 6
+                </button>
+                <span>•</span>
+                <button 
+                  onClick={clearSelection} 
+                  className="hover:text-red-400 font-semibold transition-colors"
+                >
+                  Limpiar
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Users List Scrollable area */}
+          <div className="flex-1 overflow-y-auto divide-y divide-neutral-800/40 p-2 space-y-1">
+            {eligibleUsers.length === 0 ? (
+              <div className="text-center py-16 text-neutral-500 text-xs font-light">
+                No se encontraron usuarios elegibles.
+              </div>
+            ) : (
+              eligibleUsers.map((user) => {
+                const isSelected = selectedUsers.some(u => u.id === user.id);
+                const isCurrentPreview = previewUser?.id === user.id;
+
+                return (
+                  <div
+                    key={user.id}
+                    className={`p-2.5 rounded-xl transition-all flex items-center justify-between gap-2 cursor-pointer ${
+                      isCurrentPreview ? 'bg-[#5A2D1A]/10 border border-[#5A2D1A]/40' : 'hover:bg-neutral-800/20'
+                    }`}
+                    onClick={() => setPreviewUser(user)}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      {/* Checkbox for Bulk print */}
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleSelectUser(user);
+                        }}
+                        className="p-1 hover:bg-neutral-800 rounded-lg text-neutral-500 hover:text-white transition-colors"
+                      >
+                        {isSelected ? (
+                          <CheckSquare className="w-4 h-4 text-[#D4AF37]" />
+                        ) : (
+                          <Square className="w-4 h-4 text-neutral-600" />
+                        )}
+                      </button>
+
+                      {/* Photo */}
+                      <img
+                        src={user.fotografia || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'}
+                        alt={user.nombreCompleto}
+                        className="w-8 h-8 rounded-full object-cover border border-neutral-700/50"
+                        referrerPolicy="no-referrer"
+                      />
+
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-white truncate">{user.nombreCompleto}</p>
+                        <p className="text-[10px] text-neutral-400 flex items-center gap-1">
+                          <span className="font-mono">{user.username}</span>
+                          <span>•</span>
+                          <span className="truncate">{getCourseName(user)}</span>
+                        </p>
+                      </div>
+                    </div>
+
+                    <span className={`px-2 py-0.5 rounded-full text-[8px] font-bold uppercase shrink-0 font-mono ${
+                      user.role === 'estudiante' ? 'bg-[#5A2D1A]/30 text-[#D4AF37]' : 'bg-amber-400/10 text-amber-400'
+                    }`}>
+                      {user.role === 'estudiante' ? 'Est.' : 'Maes.'}
+                    </span>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* RIGHT COLUMN: Interactive Workspaces */}
+        <div className="lg:col-span-8 flex flex-col space-y-6">
+          
+          {/* Workspaces Sub-Tabs */}
+          <div className="flex border-b border-neutral-800 gap-1 sm:gap-2">
+            <button
+              onClick={() => setActiveSubTab('single')}
+              className={`pb-3 px-3 sm:px-4 text-xs font-bold tracking-wider uppercase border-b-2 transition-all flex items-center gap-1.5 ${
+                activeSubTab === 'single'
+                  ? 'border-[#D4AF37] text-white'
+                  : 'border-transparent text-neutral-400 hover:text-neutral-200'
+              }`}
+            >
+              <Eye className="w-4 h-4" />
+              <span>Carnet Único</span>
+            </button>
+            <button
+              onClick={() => setActiveSubTab('sheet')}
+              className={`pb-3 px-3 sm:px-4 text-xs font-bold tracking-wider uppercase border-b-2 transition-all flex items-center gap-1.5 ${
+                activeSubTab === 'sheet'
+                  ? 'border-[#D4AF37] text-white'
+                  : 'border-transparent text-neutral-400 hover:text-neutral-200'
+              }`}
+            >
+              <Printer className="w-4 h-4" />
+              <span>Acta de Impresión ({selectedUsers.length})</span>
+            </button>
+            <button
+              onClick={() => setActiveSubTab('templates')}
+              className={`pb-3 px-3 sm:px-4 text-xs font-bold tracking-wider uppercase border-b-2 transition-all flex items-center gap-1.5 ${
+                activeSubTab === 'templates'
+                  ? 'border-[#D4AF37] text-white'
+                  : 'border-transparent text-neutral-400 hover:text-neutral-200'
+              }`}
+            >
+              <Palette className="w-4 h-4" />
+              <span>Modelos y Diseños</span>
+            </button>
+          </div>
+
+          {/* TAB CONTENT: Single Carnet Preview */}
+          {activeSubTab === 'single' && (
+            <div className="space-y-6 bg-neutral-900/60 border border-neutral-800/80 p-6 rounded-2xl">
+              
+              {/* Template selection row */}
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-neutral-800 pb-4">
+                <div className="space-y-1">
+                  <h4 className="text-sm font-bold text-white flex items-center gap-1.5">
+                    <Palette className="w-4 h-4 text-[#D4AF37]" />
+                    Estilo de Impresión
+                  </h4>
+                  <p className="text-[11px] text-neutral-400 font-light">
+                    Seleccione la plantilla de diseño para renderizar y posicionar los datos.
+                  </p>
+                </div>
+                <select
+                  value={selectedTemplateId}
+                  onChange={(e) => setSelectedTemplateId(e.target.value)}
+                  className="bg-neutral-950 text-xs border border-neutral-800 rounded-xl px-3 py-2 text-neutral-200 focus:outline-none focus:border-[#D4AF37]/40 font-semibold"
+                >
+                  <option value="default">Diseño Oficial Politécnico Víctor Pascual Agüero</option>
+                  {templates.map(t => (
+                    <option key={t.id} value={t.id}>{t.nombre} ({t.tipo === 'todos' ? 'Est./Doc.' : t.tipo === 'estudiante' ? 'Solo Estudiantes' : 'Solo Docentes'})</option>
+                  ))}
+                </select>
+              </div>
+
+              {previewUser ? (
+                <div className="flex flex-col md:flex-row gap-8 items-center justify-center py-6">
+                  
+                  {/* Dynamic Carnet Element */}
+                  <div className="relative">
+                    <span className="absolute -top-3 left-4 bg-[#5A2D1A] border border-[#D4AF37]/40 text-[#D4AF37] font-mono text-[9px] font-bold px-2 py-0.5 rounded-full z-10 shadow-md">
+                      FRENTE DEL CARNET
+                    </span>
+                    <IdCardRenderer user={previewUser} template={activeTemplate} courseName={getCourseName(previewUser)} />
+                  </div>
+
+                  {/* Informational Guidelines & Action button */}
+                  <div className="space-y-5 max-w-sm">
+                    <div className="space-y-2 text-left">
+                      <h4 className="text-sm font-bold text-white">Información del Carnet</h4>
+                      <div className="space-y-1.5 text-xs text-neutral-400 font-light">
+                        <p><strong>Identidad:</strong> {previewUser.nombreCompleto}</p>
+                        <p><strong>Usuario:</strong> {previewUser.username}</p>
+                        <p><strong>Curso/Especialidad:</strong> {getCourseName(previewUser)}</p>
+                        {previewUser.correo && <p><strong>Correo:</strong> {previewUser.correo}</p>}
+                        {previewUser.telefono && <p><strong>Teléfono:</strong> {previewUser.telefono}</p>}
+                      </div>
+                    </div>
+
+                    <div className="p-3 bg-neutral-950 rounded-xl border border-neutral-800/60 text-left space-y-1">
+                      <div className="text-[10px] font-bold text-[#D4AF37] uppercase font-mono tracking-wider">Código QR de Enlace</div>
+                      <p className="text-[10px] text-neutral-400 leading-normal font-light">
+                        El código QR contiene un link directo cifrado que despliega la credencial y contraseña del estudiante. Pruebe a escanearlo con la cámara de su teléfono móvil.
+                      </p>
+                    </div>
+
+                    <button
+                      onClick={handlePrint}
+                      className="w-full py-3 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-neutral-950 font-bold text-xs rounded-xl shadow-md transition-all duration-300 hover:scale-[1.02] active:scale-[0.98] flex items-center justify-center gap-2"
+                    >
+                      <Printer className="w-4.5 h-4.5" />
+                      <span>Imprimir Carnet Actual</span>
+                    </button>
+                  </div>
+
+                </div>
+              ) : (
+                <div className="text-center py-20 text-neutral-500 text-xs font-light">
+                  Seleccione un estudiante o docente en la lista de la izquierda para previsualizar.
+                </div>
+              )}
+
+            </div>
+          )}
+
+          {/* TAB CONTENT: Bulk Print Sheet */}
+          {activeSubTab === 'sheet' && (
+            <div className="space-y-6 bg-neutral-900/60 border border-neutral-800/80 p-6 rounded-2xl">
+              
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-neutral-800 pb-4">
+                <div className="space-y-1 text-left">
+                  <h4 className="text-sm font-bold text-white flex items-center gap-1.5">
+                    <Layout className="w-4 h-4 text-[#D4AF37]" />
+                    Maquetación del Acta de Carnets (Máximo 6)
+                  </h4>
+                  <p className="text-[11px] text-neutral-400 font-light">
+                    Los carnets seleccionados se ordenarán en una cuadrícula lista para impresión A4, recorte y plastificación.
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={handlePrint}
+                    disabled={selectedUsers.length === 0}
+                    className="px-4 py-2 bg-[#5A2D1A] hover:bg-[#5A2D1A]/80 text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <Printer className="w-4 h-4" />
+                    <span>Imprimir Acta (PDF)</span>
+                  </button>
+                </div>
+              </div>
+
+              {selectedUsers.length === 0 ? (
+                <div className="text-center py-24 text-neutral-500 space-y-3">
+                  <IdCard className="w-12 h-12 text-neutral-700 mx-auto animate-pulse" />
+                  <p className="text-xs font-light max-w-sm mx-auto">
+                    Aún no ha seleccionado estudiantes para el acta de impresión. Marque la casilla <CheckSquare className="w-4.5 h-4.5 inline text-[#D4AF37]" /> al lado de los usuarios en la lista de la izquierda para agregarlos.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {/* Grid Preview */}
+                  <div className="p-4 bg-neutral-950 rounded-2xl border border-neutral-800/80 overflow-x-auto">
+                    <p className="text-[10px] text-neutral-500 font-mono uppercase tracking-widest text-center mb-4">
+                      VISTA PREVIA DE HOJA DE IMPRESIÓN (CUADRÍCULA {selectedUsers.length} CARNETS)
+                    </p>
+                    
+                    {/* The grid sheet representing print format */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 justify-items-center max-w-2xl mx-auto p-4 bg-white rounded-xl shadow-inner border border-neutral-200">
+                      {selectedUsers.map((user) => (
+                        <div key={user.id} className="transform scale-[0.85] sm:scale-95 origin-center my-1">
+                          <IdCardRenderer user={user} template={activeTemplate} courseName={getCourseName(user)} />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="p-4 bg-neutral-900 border border-neutral-800/80 rounded-xl text-left text-xs text-neutral-400 space-y-1">
+                    <span className="font-semibold text-white">💡 Consejo de impresión:</span>
+                    <p className="font-light">
+                      Al presionar "Imprimir Acta (PDF)", configure el tamaño de papel en <strong className="text-white">A4 o Carta</strong>, orientación <strong className="text-white">Vertical</strong> y active la opción "Imprimir imágenes de fondo" en la configuración avanzada de su navegador para asegurar que los diseños de fondo personalizados salgan perfectos.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+            </div>
+          )}
+
+          {/* TAB CONTENT: Templates and designs creator */}
+          {activeSubTab === 'templates' && (
+            <div className="space-y-8 bg-neutral-900/60 border border-neutral-800/80 p-6 rounded-2xl">
+              
+              {/* Creator form */}
+              <div className="space-y-6 text-left">
+                <div className="border-b border-neutral-800 pb-3">
+                  <h4 className="text-sm font-bold text-white flex items-center gap-1.5">
+                    <Plus className="w-4.5 h-4.5 text-[#D4AF37]" />
+                    Añadir Nuevo Modelo de Carnet
+                  </h4>
+                  <p className="text-[11px] text-neutral-400 font-light">
+                    Suba una imagen de fondo (tamaño recomendado: 320x200px o ratio similar) y configure el formato.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {/* Left fields */}
+                  <div className="space-y-4">
+                    <div className="space-y-1">
+                      <label className="text-xs text-neutral-300 font-semibold block">Nombre del Modelo</label>
+                      <input
+                        type="text"
+                        value={newTplName}
+                        onChange={(e) => setNewTplName(e.target.value)}
+                        placeholder="Ej. Modelo Oficial Estudiantes 2026"
+                        className="w-full bg-neutral-950 text-xs border border-neutral-800 rounded-xl px-4 py-2.5 text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-[#D4AF37]/40"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="space-y-1">
+                        <label className="text-xs text-neutral-300 font-semibold block">Aplicable a</label>
+                        <select
+                          value={newTplType}
+                          onChange={(e) => setNewTplType(e.target.value as any)}
+                          className="w-full bg-neutral-950 text-xs border border-neutral-800 rounded-xl px-3 py-2.5 text-neutral-200 focus:outline-none focus:border-[#D4AF37]/40 font-semibold"
+                        >
+                          <option value="todos">Todos</option>
+                          <option value="estudiante">Estudiantes</option>
+                          <option value="docente">Docentes</option>
+                        </select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-xs text-neutral-300 font-semibold block">Color de Texto</label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="color"
+                            value={newTplTextColor}
+                            onChange={(e) => setNewTplTextColor(e.target.value)}
+                            className="bg-transparent border-0 w-8 h-8 cursor-pointer rounded-lg overflow-hidden shrink-0"
+                          />
+                          <input
+                            type="text"
+                            value={newTplTextColor}
+                            onChange={(e) => setNewTplTextColor(e.target.value)}
+                            className="bg-neutral-950 text-xs border border-neutral-800 rounded-xl px-3 py-1 w-20 text-neutral-300 font-mono"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="space-y-1">
+                        <label className="text-xs text-neutral-300 font-semibold block">Color de Acento</label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="color"
+                            value={newTplAccentColor}
+                            onChange={(e) => setNewTplAccentColor(e.target.value)}
+                            className="bg-transparent border-0 w-8 h-8 cursor-pointer rounded-lg overflow-hidden shrink-0"
+                          />
+                          <input
+                            type="text"
+                            value={newTplAccentColor}
+                            onChange={(e) => setNewTplAccentColor(e.target.value)}
+                            className="bg-neutral-950 text-xs border border-neutral-800 rounded-xl px-3 py-1 w-20 text-neutral-300 font-mono"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-1 flex items-center pt-5">
+                        <label className="flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={newTplIsDefault}
+                            onChange={(e) => setNewTplIsDefault(e.target.checked)}
+                            className="rounded border-neutral-800 text-[#5A2D1A] focus:ring-[#5A2D1A]"
+                          />
+                          <span className="text-xs text-neutral-300 font-light">Usar por defecto</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-xs text-neutral-300 font-semibold block">Imagen de Fondo (Background)</label>
+                      <div className="flex gap-2">
+                        <input
+                          type="file"
+                          ref={fileInputRef}
+                          onChange={handleBgUpload}
+                          accept="image/*"
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="flex-1 py-2.5 bg-neutral-950 hover:bg-neutral-900 border border-neutral-800 hover:border-neutral-700 text-xs text-neutral-300 rounded-xl font-medium transition-all flex items-center justify-center gap-2"
+                        >
+                          <Upload className="w-4 h-4 text-[#D4AF37]" />
+                          <span>{newTplBg ? 'Cambiar Imagen' : 'Seleccionar Archivo'}</span>
+                        </button>
+                        {newTplBg && (
+                          <button
+                            type="button"
+                            onClick={() => setNewTplBg('')}
+                            className="px-3 bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 rounded-xl text-xs transition-colors"
+                          >
+                            Quitar
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right preview with coordinates editor */}
+                  <div className="bg-neutral-950 p-4 rounded-2xl border border-neutral-800/80 space-y-4">
+                    <span className="text-[10px] font-bold text-neutral-400 font-mono uppercase tracking-widest block">
+                      Alineación y Posición de Datos (Escribir en líneas)
+                    </span>
+
+                    <div className="space-y-3.5 text-xs">
+                      {/* Photo X/Y */}
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[11px] text-neutral-400">
+                          <span>Posición Fotografía (X / Y %):</span>
+                          <span className="font-mono text-[#D4AF37]">{coords.photoX}% , {coords.photoY}%</span>
+                        </div>
+                        <div className="flex gap-2">
+                          <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            value={coords.photoX}
+                            onChange={(e) => setCoords({ ...coords, photoX: parseInt(e.target.value) })}
+                            className="w-full accent-[#D4AF37]"
+                          />
+                          <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            value={coords.photoY}
+                            onChange={(e) => setCoords({ ...coords, photoY: parseInt(e.target.value) })}
+                            className="w-full accent-[#5A2D1A]"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Name X/Y */}
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[11px] text-neutral-400">
+                          <span>Posición Nombre (X / Y %):</span>
+                          <span className="font-mono text-[#D4AF37]">{coords.nameX}% , {coords.nameY}%</span>
+                        </div>
+                        <div className="flex gap-2">
+                          <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            value={coords.nameX}
+                            onChange={(e) => setCoords({ ...coords, nameX: parseInt(e.target.value) })}
+                            className="w-full accent-[#D4AF37]"
+                          />
+                          <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            value={coords.nameY}
+                            onChange={(e) => setCoords({ ...coords, nameY: parseInt(e.target.value) })}
+                            className="w-full accent-[#5A2D1A]"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Course X/Y */}
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[11px] text-neutral-400">
+                          <span>Posición Curso/Grado (X / Y %):</span>
+                          <span className="font-mono text-[#D4AF37]">{coords.courseX}% , {coords.courseY}%</span>
+                        </div>
+                        <div className="flex gap-2">
+                          <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            value={coords.courseX}
+                            onChange={(e) => setCoords({ ...coords, courseX: parseInt(e.target.value) })}
+                            className="w-full accent-[#D4AF37]"
+                          />
+                          <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            value={coords.courseY}
+                            onChange={(e) => setCoords({ ...coords, courseY: parseInt(e.target.value) })}
+                            className="w-full accent-[#5A2D1A]"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Username X/Y */}
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[11px] text-neutral-400">
+                          <span>Posición Nombre Usuario (X / Y %):</span>
+                          <span className="font-mono text-[#D4AF37]">{coords.usernameX}% , {coords.usernameY}%</span>
+                        </div>
+                        <div className="flex gap-2">
+                          <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            value={coords.usernameX}
+                            onChange={(e) => setCoords({ ...coords, usernameX: parseInt(e.target.value) })}
+                            className="w-full accent-[#D4AF37]"
+                          />
+                          <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            value={coords.usernameY}
+                            onChange={(e) => setCoords({ ...coords, usernameY: parseInt(e.target.value) })}
+                            className="w-full accent-[#5A2D1A]"
+                          />
+                        </div>
+                      </div>
+
+                      {/* QR X/Y */}
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[11px] text-neutral-400">
+                          <span>Posición Código QR (X / Y %):</span>
+                          <span className="font-mono text-[#D4AF37]">{coords.qrX}% , {coords.qrY}%</span>
+                        </div>
+                        <div className="flex gap-2">
+                          <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            value={coords.qrX}
+                            onChange={(e) => setCoords({ ...coords, qrX: parseInt(e.target.value) })}
+                            className="w-full accent-[#D4AF37]"
+                          />
+                          <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            value={coords.qrY}
+                            onChange={(e) => setCoords({ ...coords, qrY: parseInt(e.target.value) })}
+                            className="w-full accent-[#5A2D1A]"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex justify-end pt-4 border-t border-neutral-800">
+                  <button
+                    onClick={handleSaveTemplate}
+                    className="px-6 py-2.5 bg-[#5A2D1A] hover:bg-[#5A2D1A]/80 text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center gap-2"
+                  >
+                    <Save className="w-4.5 h-4.5 text-[#D4AF37]" />
+                    <span>Guardar Modelo de Carnet</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Models List */}
+              <div className="space-y-4 pt-4 border-t border-neutral-800/80 text-left">
+                <h4 className="text-xs font-bold text-white uppercase tracking-wider font-mono">
+                  Modelos de Diseños Cargados ({templates.length})
+                </h4>
+
+                {templates.length === 0 ? (
+                  <div className="text-center py-12 text-neutral-500 text-xs font-light">
+                    No hay modelos cargados adicionales. Utilizando diseño predeterminado del Politécnico.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {templates.map((tpl) => (
+                      <div key={tpl.id} className="bg-neutral-950 p-4 rounded-xl border border-neutral-800/80 flex items-center justify-between gap-4">
+                        <div className="flex items-center gap-3">
+                          {tpl.imagenFondo ? (
+                            <img src={tpl.imagenFondo} alt={tpl.nombre} className="w-14 h-9 object-cover rounded border border-neutral-800" />
+                          ) : (
+                            <div className="w-14 h-9 bg-neutral-900 border border-neutral-800 rounded flex items-center justify-center">
+                              <ImageIcon className="w-4 h-4 text-neutral-600" />
+                            </div>
+                          )}
+                          <div>
+                            <p className="text-xs font-bold text-white flex items-center gap-1.5">
+                              {tpl.nombre}
+                              {tpl.esDefault && <span className="bg-[#D4AF37]/10 border border-[#D4AF37]/20 text-[#D4AF37] px-1 text-[8px] font-bold rounded">DEFAULT</span>}
+                            </p>
+                            <p className="text-[10px] text-neutral-400 capitalize">
+                              Aplicable: {tpl.tipo === 'todos' ? 'Estudiantes y Maestros' : tpl.tipo}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => handleDeleteTemplate(tpl.id)}
+                          className="p-1.5 hover:bg-red-500/10 border border-transparent hover:border-red-500/20 text-neutral-400 hover:text-red-400 rounded-lg transition-all"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+            </div>
+          )}
+
+        </div>
+      </div>
+
+      {/* HIDDEN PRINT PORTAL FOR EXTREMELY PRECISION BROWSER PRINT LAYOUT */}
+      <div id="carnet-print-portal" className="hidden print:block fixed inset-0 bg-white text-neutral-900 z-[9999] overflow-y-auto p-0 m-0">
+        <style>{`
+          @media print {
+            body {
+              background-color: white !important;
+              color: black !important;
+            }
+            .no-print, header, nav, footer, sidebar, button, .sidebar-class, .print\\:hidden {
+              display: none !important;
+            }
+            @page {
+              size: auto;
+              margin: 1.2cm;
+            }
+          }
+        `}</style>
+        
+        {activeSubTab === 'sheet' && selectedUsers.length > 0 ? (
+          <div className="flex flex-col items-center justify-center min-h-screen bg-white py-12">
+            <h1 className="text-xl font-bold font-sans text-[#5A2D1A] mb-8 text-center uppercase tracking-wider border-b-2 border-[#D4AF37] pb-2">
+              Politécnico Profesor Víctor Pascual Agüero
+              <span className="block text-xs font-normal text-neutral-500 mt-1 capitalize">Acta de carnets oficiales para plastificar</span>
+            </h1>
+
+            {/* Structured A4 layout grid for 6 cards */}
+            <div className="grid grid-cols-2 gap-x-8 gap-y-12 justify-items-center max-w-[21cm] mx-auto p-4 bg-white">
+              {selectedUsers.map((user) => (
+                <div key={user.id} className="border border-neutral-300 p-1 bg-neutral-50 rounded-2xl shadow-sm">
+                  <IdCardRenderer user={user} template={activeTemplate} courseName={getCourseName(user)} />
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : previewUser ? (
+          <div className="flex flex-col items-center justify-center min-h-screen bg-white">
+            <div className="border border-neutral-300 p-2 bg-neutral-50 rounded-2xl shadow-md">
+              <IdCardRenderer user={previewUser} template={activeTemplate} courseName={getCourseName(previewUser)} />
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+    </div>
+  );
+}
+
+/* ========================================================== */
+/* SUB-COMPONENT: ID CARD RENDERER                           */
+/* ========================================================== */
+interface IdCardRendererProps {
+  user: User;
+  template: CarnetTemplate | null;
+  courseName: string;
+}
+
+function IdCardRenderer({ user, template, courseName }: IdCardRendererProps) {
+  // Generate public scan link pointing to verified credentials view
+  const verificationUrl = `${window.location.origin}/?id=${user.id}`;
+  const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(verificationUrl)}`;
+
+  // Default coordinate variables
+  const photoX = template?.coords?.photoX ?? 8;
+  const photoY = template?.coords?.photoY ?? 30;
+  const photoW = template?.coords?.photoW ?? 26;
+  const photoH = template?.coords?.photoH ?? 38;
+
+  const nameX = template?.coords?.nameX ?? 38;
+  const nameY = template?.coords?.nameY ?? 40;
+
+  const courseX = template?.coords?.courseX ?? 38;
+  const courseY = template?.coords?.courseY ?? 54;
+
+  const usernameX = template?.coords?.usernameX ?? 38;
+  const usernameY = template?.coords?.usernameY ?? 68;
+
+  const qrX = template?.coords?.qrX ?? 75;
+  const qrY = template?.coords?.qrY ?? 30;
+  const qrSize = template?.coords?.qrSize ?? 18;
+
+  const customTextColor = template?.textColor ?? '#5A2D1A';
+  const customAccentColor = template?.accentColor ?? '#D4AF37';
+
+  if (template && template.imagenFondo) {
+    // ----------------------------------------------------
+    // TEMPLATE BACKGROUND OVERLAY MODE (Purely custom design writes on exact coordinate lines)
+    // ----------------------------------------------------
+    return (
+      <div 
+        id={`card-${user.id}`}
+        className="w-[320px] h-[200px] relative rounded-2xl shadow-xl overflow-hidden bg-cover bg-center shrink-0 select-none border border-neutral-200/50"
+        style={{ backgroundImage: `url(${template.imagenFondo})`, backgroundColor: '#FFFFFF' }}
+      >
+        {/* Dynamic Photograph overlay */}
+        <div 
+          className="absolute overflow-hidden rounded-xl border object-cover shadow bg-white"
+          style={{ 
+            left: `${photoX}%`, 
+            top: `${photoY}%`, 
+            width: `${photoW}%`, 
+            height: `${photoH}%`,
+            borderColor: customAccentColor
+          }}
+        >
+          <img 
+            src={user.fotografia || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'} 
+            alt={user.nombreCompleto} 
+            className="w-full h-full object-cover"
+            referrerPolicy="no-referrer"
+          />
+        </div>
+
+        {/* Dynamic Name overlay */}
+        <div 
+          className="absolute text-left font-bold tracking-tight font-sans"
+          style={{ 
+            left: `${nameX}%`, 
+            top: `${nameY}%`,
+            color: customTextColor,
+            fontSize: '11px',
+            lineHeight: '1.2'
+          }}
+        >
+          <span className="block text-[8px] font-semibold uppercase tracking-wider opacity-60">Nombre:</span>
+          <span className="text-[10px] whitespace-normal line-clamp-1">{user.nombreCompleto}</span>
+        </div>
+
+        {/* Dynamic Course overlay */}
+        <div 
+          className="absolute text-left font-bold font-sans"
+          style={{ 
+            left: `${courseX}%`, 
+            top: `${courseY}%`,
+            color: customTextColor,
+            fontSize: '10px'
+          }}
+        >
+          <span className="block text-[8px] font-semibold uppercase tracking-wider opacity-60">
+            {user.role === 'docente' ? 'Especialidad:' : 'Curso:'}
+          </span>
+          <span className="text-[9.5px] truncate max-w-[110px] block">{courseName}</span>
+        </div>
+
+        {/* Dynamic Username overlay */}
+        <div 
+          className="absolute text-left font-semibold font-mono"
+          style={{ 
+            left: `${usernameX}%`, 
+            top: `${usernameY}%`,
+            color: customTextColor,
+            fontSize: '9px'
+          }}
+        >
+          <span className="block text-[7.5px] font-sans font-semibold uppercase tracking-wider opacity-60">Usuario:</span>
+          <span>{user.username}</span>
+        </div>
+
+        {/* Dynamic QR Code overlay */}
+        <div 
+          className="absolute bg-white p-1 rounded-lg border shadow-sm flex items-center justify-center"
+          style={{ 
+            left: `${qrX}%`, 
+            top: `${qrY}%`, 
+            width: `${qrSize}%`, 
+            height: `${qrSize * 1.5}%`,
+            maxWidth: '65px',
+            maxHeight: '65px',
+            borderColor: '#E5E7EB'
+          }}
+        >
+          <img 
+            src={qrCodeUrl} 
+            alt="QR Code Credentials Link" 
+            className="w-full h-full object-contain"
+          />
+        </div>
+      </div>
+    );
+  }
+
+  // ----------------------------------------------------
+  // BUILT-IN STANDARD HIGH-END SYSTEM TEMPLATE DESIGN
+  // ----------------------------------------------------
+  return (
+    <div 
+      id={`card-${user.id}`}
+      className="w-[320px] h-[200px] relative rounded-2xl shadow-xl overflow-hidden bg-white shrink-0 select-none border border-neutral-200/60 flex flex-col justify-between font-sans"
+    >
+      {/* 1. Header background: Teal and blue geometric low-poly/triangle pattern */}
+      <div className="absolute top-0 inset-x-0 h-[100px] overflow-hidden bg-gradient-to-r from-teal-800 to-blue-900">
+        <svg className="absolute inset-0 w-full h-full" viewBox="0 0 320 100" preserveAspectRatio="none">
+          {/* Row 1 */}
+          <polygon points="0,0 64,0 32,32" fill="#0D9488" opacity="0.85" />
+          <polygon points="64,0 128,0 96,32" fill="#0F766E" opacity="0.9" />
+          <polygon points="128,0 192,0 160,32" fill="#115E59" opacity="0.95" />
+          <polygon points="192,0 256,0 224,32" fill="#1E3A8A" opacity="0.9" />
+          <polygon points="256,0 320,0 288,32" fill="#172554" opacity="0.95" />
+
+          {/* Top downward triangles */}
+          <polygon points="32,32 96,32 64,0" fill="#0A5C55" opacity="0.8" />
+          <polygon points="96,32 160,32 128,0" fill="#134E4A" opacity="0.85" />
+          <polygon points="160,32 224,32 192,0" fill="#1E1B4B" opacity="0.9" />
+          <polygon points="224,32 288,32 256,0" fill="#1E293B" opacity="0.9" />
+
+          {/* Row 2 */}
+          <polygon points="0,0 0,48 32,32" fill="#00B48F" opacity="0.8" />
+          <polygon points="0,48 64,48 32,32" fill="#0D9488" opacity="0.9" />
+          <polygon points="64,48 128,48 96,32" fill="#115E59" opacity="0.85" />
+          <polygon points="128,48 192,48 160,32" fill="#1D4ED8" opacity="0.8" />
+          <polygon points="192,48 256,48 224,32" fill="#1E40AF" opacity="0.95" />
+          <polygon points="256,48 320,48 288,32" fill="#1E3A8A" opacity="0.9" />
+          <polygon points="320,0 320,48 288,32" fill="#0F172A" opacity="0.85" />
+
+          {/* Row 3 */}
+          <polygon points="0,48 32,80 0,80" fill="#059669" opacity="0.8" />
+          <polygon points="0,48 64,48 32,80" fill="#0F766E" opacity="0.85" />
+          <polygon points="64,48 128,48 96,80" fill="#1E40AF" opacity="0.9" />
+          <polygon points="128,48 192,48 160,80" fill="#2563EB" opacity="0.85" />
+          <polygon points="192,48 256,48 224,80" fill="#1D4ED8" opacity="0.9" />
+          <polygon points="256,48 320,48 288,80" fill="#1E3A8A" opacity="0.95" />
+
+          {/* Downward Row 3 */}
+          <polygon points="32,80 96,80 64,48" fill="#115E59" opacity="0.9" />
+          <polygon points="96,80 160,80 128,48" fill="#1E3A8A" opacity="0.85" />
+          <polygon points="160,80 224,80 192,48" fill="#1D4ED8" opacity="0.9" />
+          <polygon points="224,80 288,80 256,48" fill="#1E40AF" opacity="0.85" />
+
+          {/* Row 4 to bottom gradient line */}
+          <polygon points="0,80 48,100 0,100" fill="#10B981" opacity="0.85" />
+          <polygon points="0,80 64,80 32,100" fill="#0D9488" opacity="0.9" />
+          <polygon points="64,80 128,80 96,100" fill="#1E3A8A" opacity="0.85" />
+          <polygon points="128,80 192,80 160,100" fill="#1D4ED8" opacity="0.9" />
+          <polygon points="192,80 256,80 224,100" fill="#1E40AF" opacity="0.95" />
+          <polygon points="256,80 320,80 288,100" fill="#1E3A8A" opacity="0.9" />
+          <polygon points="320,80 320,100 288,100" fill="#0F172A" opacity="0.85" />
+
+          <polygon points="32,100 96,100 64,80" fill="#0D9488" opacity="0.85" />
+          <polygon points="96,100 160,100 128,80" fill="#1E40AF" opacity="0.9" />
+          <polygon points="160,100 224,100 192,80" fill="#1D4ED8" opacity="0.85" />
+          <polygon points="224,100 288,100 256,80" fill="#1E3A8A" opacity="0.9" />
+        </svg>
+      </div>
+
+      {/* 2. Top-right white logo & school name tab hanging from the top */}
+      <div className="absolute top-0 right-0 w-[136px] h-[38px] bg-white rounded-bl-xl flex items-center px-1.5 py-0.5 z-10 border-l border-b border-neutral-150 shadow-sm">
+        <div className="w-[24px] h-[24px] bg-neutral-50 rounded p-0.5 shrink-0 flex items-center justify-center mr-1">
+          <img 
+            src={logoPpvpa} 
+            alt="PPVPA Logo" 
+            className="w-full h-full object-contain"
+            referrerPolicy="no-referrer"
+          />
+        </div>
+        <div className="text-left flex flex-col justify-center min-w-0 leading-none">
+          <span className="font-extrabold tracking-tight text-[5px] text-neutral-800 block">POLITÉCNICO PROF.</span>
+          <span className="font-extrabold tracking-tight text-[5.5px] text-[#0D9488] block">VÍCTOR PASCUAL</span>
+          <span className="font-extrabold tracking-tight text-[5.5px] text-neutral-800 block">AGÜERO</span>
+        </div>
+      </div>
+
+      {/* 3. "CARNET DE IDENTIFICACIÓN" Title overlay */}
+      <div className="absolute left-[114px] top-[36px] text-left z-10 leading-none">
+        <span className="block text-[8px] font-medium tracking-widest text-teal-100 uppercase">CARNET DE</span>
+        <span className="block text-[14px] font-extrabold tracking-tight text-white uppercase mt-0.5 font-sans">IDENTIFICACIÓN</span>
+      </div>
+
+      {/* 4. Large Circular Profile Picture overlapping teal and white sections */}
+      <div className="absolute left-[20px] top-[15px] w-[80px] h-[80px] rounded-full border-[3px] border-white shadow-md overflow-hidden bg-neutral-100 z-20">
+        <img 
+          src={user.fotografia || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'} 
+          alt={user.nombreCompleto} 
+          className="w-full h-full object-cover"
+          referrerPolicy="no-referrer"
+        />
+      </div>
+
+      {/* 5. Bottom part: Plain white background layout */}
+      <div className="flex-1" />
+
+      {/* 6. QR Code corner bracket square on the left, below the photo */}
+      <div className="absolute left-[30px] top-[110px] w-[60px] h-[60px] flex items-center justify-center bg-white rounded-lg p-1 z-20 shadow-sm border border-neutral-100">
+        {/* Teal brackets */}
+        <div className="absolute top-0 left-0 w-2.5 h-2.5 border-t-2 border-l-2 border-teal-600 rounded-tl-sm" />
+        <div className="absolute top-0 right-0 w-2.5 h-2.5 border-t-2 border-r-2 border-teal-600 rounded-tr-sm" />
+        <div className="absolute bottom-0 left-0 w-2.5 h-2.5 border-b-2 border-l-2 border-teal-600 rounded-bl-sm" />
+        <div className="absolute bottom-0 right-0 w-2.5 h-2.5 border-b-2 border-r-2 border-teal-600 rounded-br-sm" />
+
+        {/* QR Code */}
+        <img 
+          src={qrCodeUrl} 
+          alt="QR Code" 
+          className="w-full h-full object-contain"
+        />
+      </div>
+
+      {/* 7. Information table on the bottom-right side with aligned colons */}
+      <div className="absolute left-[114px] top-[106px] w-[188px] text-left z-10 flex flex-col justify-center space-y-0.5">
+        <div className="grid grid-cols-[45px_8px_1fr] gap-y-0.5 items-center text-[9px] text-neutral-700">
+          <span className="font-bold text-neutral-500">Nombre:</span>
+          <span className="font-semibold text-neutral-400">:</span>
+          <span className="font-extrabold text-neutral-900 truncate leading-tight pr-1" style={{ fontSize: user.nombreCompleto.length > 20 ? '8.5px' : '9.5px' }}>
+            {user.nombreCompleto}
+          </span>
+
+          <span className="font-bold text-neutral-500">Rol:</span>
+          <span className="font-semibold text-neutral-400">:</span>
+          <span className="font-bold text-teal-700 capitalize">
+            {user.role === 'docente' ? 'Docente' : user.role === 'admin' ? 'Administrador' : 'Estudiante'}
+          </span>
+
+          <span className="font-bold text-neutral-500">Usuario:</span>
+          <span className="font-semibold text-neutral-400">:</span>
+          <span className="font-mono font-bold text-neutral-800 text-[8.5px]">
+            {user.username}
+          </span>
+
+          <span className="font-bold text-neutral-500">Teléfono:</span>
+          <span className="font-semibold text-neutral-400">:</span>
+          <span className="font-semibold text-neutral-800 font-sans">
+            {user.telefono || '809-555-0199'}
+          </span>
+        </div>
+      </div>
+
+      {/* 8. Thin green-teal geometric mosaic border strip at the bottom */}
+      <div className="absolute bottom-0 inset-x-0 h-1.5 overflow-hidden z-20">
+        <svg className="w-full h-full" viewBox="0 0 320 6" preserveAspectRatio="none">
+          <polygon points="0,0 32,0 16,6" fill="#10B981" opacity="0.9" />
+          <polygon points="32,0 64,0 48,6" fill="#0D9488" opacity="0.85" />
+          <polygon points="64,0 96,0 80,6" fill="#059669" opacity="0.9" />
+          <polygon points="96,0 128,0 112,6" fill="#0D9488" opacity="0.8" />
+          <polygon points="128,0 160,0 144,6" fill="#10B981" opacity="0.95" />
+          <polygon points="160,0 192,0 176,6" fill="#0F766E" opacity="0.85" />
+          <polygon points="192,0 224,0 208,6" fill="#0D9488" opacity="0.9" />
+          <polygon points="224,0 256,0 240,6" fill="#10B981" opacity="0.8" />
+          <polygon points="256,0 288,0 272,6" fill="#059669" opacity="0.9" />
+          <polygon points="288,0 320,0 304,6" fill="#0D9488" opacity="0.85" />
+
+          <polygon points="16,6 48,6 32,0" fill="#047857" opacity="0.8" />
+          <polygon points="80,6 112,6 96,0" fill="#0F766E" opacity="0.85" />
+          <polygon points="144,6 176,6 160,0" fill="#047857" opacity="0.9" />
+          <polygon points="208,6 240,6 224,0" fill="#0D9488" opacity="0.85" />
+          <polygon points="272,6 304,6 288,0" fill="#047857" opacity="0.8" />
+        </svg>
+      </div>
+
+    </div>
+  );
+}

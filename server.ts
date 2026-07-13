@@ -11,6 +11,7 @@ import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
 import { initializeApp } from "firebase/app";
 import { getFirestore, doc, getDoc, setDoc } from "firebase/firestore";
+import webpush from "web-push";
 
 dotenv.config();
 
@@ -56,7 +57,10 @@ const FIRESTORE_KEYS = [
   "landingData",
   "observations",
   "citations",
-  "suggestions"
+  "suggestions",
+  "comunicaciones",
+  "pushSubscriptions",
+  "carnetTemplates"
 ];
 
 async function syncFromFirestore(direction: "pull" | "push" | "auto" = "auto") {
@@ -642,6 +646,33 @@ const defaultDb = {
           ]
         }
       ]
+    },
+    staff: {
+      title: "Equipo de Gestión y Docentes",
+      subtitle: "Liderazgo Académico de Primer Orden",
+      description: "Nuestros líderes pedagógicos y directivos cuentan con altos niveles de especialización y una vocación irrenunciable con el crecimiento intelectual, técnico y ético de la juventud de nuestro politécnico.",
+      members: [
+        {
+          id: "staff-1",
+          nombreCompleto: "Dra. Altagracia Mercedes",
+          role: "director",
+          correo: "altagracia.m@ppvpa.edu.do",
+          fotografia: "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80",
+          biografia: "Directora General / Ph.D en Educación. Dedicada a guiar a jóvenes por una ruta de excelencia integral que les permita destacar a nivel nacional e internacional.",
+          especialidad: "Gestión Educativa",
+          activo: true
+        },
+        {
+          id: "staff-2",
+          nombreCompleto: "Ing. Carlos Mendoza",
+          role: "admin",
+          correo: "carlos.mendoza@ppvpa.edu.do",
+          fotografia: "https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=150&auto=format&fit=crop&q=80",
+          biografia: "Administrador del Sistema y Coordinador de la Familia de Informática con más de 12 años de trayectoria docente y corporativa.",
+          especialidad: "Desarrollo de Software",
+          activo: true
+        }
+      ]
     }
   }
 };
@@ -690,6 +721,21 @@ function loadDb() {
 
     if (!db.suggestions) {
       db.suggestions = [];
+      updated = true;
+    }
+
+    if (!db.comunicaciones) {
+      db.comunicaciones = [];
+      updated = true;
+    }
+
+    if (!db.pushSubscriptions) {
+      db.pushSubscriptions = [];
+      updated = true;
+    }
+
+    if (!db.carnetTemplates) {
+      db.carnetTemplates = [];
       updated = true;
     }
 
@@ -1304,6 +1350,234 @@ app.post("/api/attendance/reset", (req, res) => {
   res.json({ success: true, clearedCount: originalCount });
 });
 
+// REAL-TIME NOTIFICATIONS POOL (SSE - Server-Sent Events)
+let sseClients: { id: string; userId: string; role: string; res: any }[] = [];
+
+// Web Push VAPID Configuration
+const keysPath = path.join(process.cwd(), "vapid_keys.json");
+let vapidKeys: { publicKey: string; privateKey: string };
+
+if (fs.existsSync(keysPath)) {
+  vapidKeys = JSON.parse(fs.readFileSync(keysPath, "utf-8"));
+} else {
+  vapidKeys = webpush.generateVAPIDKeys();
+  fs.writeFileSync(keysPath, JSON.stringify(vapidKeys, null, 2), "utf-8");
+}
+
+webpush.setVapidDetails(
+  "mailto:contacto@ppvpa.edu.do",
+  vapidKeys.publicKey,
+  vapidKeys.privateKey
+);
+
+function broadcastNotification(notification: any) {
+  const payload = JSON.stringify({ type: "notification", data: notification });
+  
+  // 1. Send via active SSE connections (for tab-open live delivery)
+  sseClients.forEach(client => {
+    let targetMatch = false;
+    
+    if (notification.audiencia === "todos") {
+      targetMatch = true;
+    } else if (notification.audiencia === "padres" && client.role === "padre") {
+      if (notification.estudianteId) {
+        // Target only parents who have that student linked
+        const db = loadDb();
+        const parentUser = db.users.find((u: any) => u.id === client.userId);
+        if (parentUser && parentUser.estudiantesVinculadosIds && parentUser.estudiantesVinculadosIds.includes(notification.estudianteId)) {
+          targetMatch = true;
+        }
+      } else {
+        targetMatch = true;
+      }
+    } else if (notification.audiencia === "estudiantes" && client.role === "estudiante") {
+      targetMatch = true;
+    } else if (notification.audiencia === "docentes" && (client.role === "docente" || client.role === "admin" || client.role === "director")) {
+      targetMatch = true;
+    }
+    
+    if (targetMatch) {
+      try {
+        client.res.write("data: " + payload + "\n\n");
+      } catch (err) {
+        console.error("Error writing to SSE client:", err);
+      }
+    }
+  });
+
+  // 2. Send via hardware-level Web Push (for background closed-tab delivery)
+  const db = loadDb();
+  if (db.pushSubscriptions && Array.isArray(db.pushSubscriptions)) {
+    db.pushSubscriptions.forEach((sub: any) => {
+      let targetMatch = false;
+      
+      if (notification.audiencia === "todos") {
+        targetMatch = true;
+      } else if (notification.audiencia === "padres" && sub.role === "padre") {
+        if (notification.estudianteId) {
+          const parentUser = db.users.find((u: any) => u.id === sub.userId);
+          if (parentUser && parentUser.estudiantesVinculadosIds && parentUser.estudiantesVinculadosIds.includes(notification.estudianteId)) {
+            targetMatch = true;
+          }
+        } else {
+          targetMatch = true;
+        }
+      } else if (notification.audiencia === "estudiantes" && sub.role === "estudiante") {
+        targetMatch = true;
+      } else if (notification.audiencia === "docentes" && (sub.role === "docente" || sub.role === "admin" || sub.role === "director")) {
+        targetMatch = true;
+      }
+
+      if (targetMatch && sub.subscription) {
+        const pushPayload = JSON.stringify({
+          title: notification.titulo,
+          body: notification.mensaje,
+          icon: 'https://images.unsplash.com/photo-1546410531-bb4caa6b424d?w=150&auto=format&fit=crop&q=80',
+          data: {
+            url: '/?tab=comunicaciones',
+            comunicadoId: notification.id
+          }
+        });
+
+        webpush.sendNotification(sub.subscription, pushPayload)
+          .catch((err: any) => {
+            console.error("Failed to send web push notification to subscriber:", sub.id, err);
+            if (err.statusCode === 410 || err.statusCode === 404) {
+              console.log("Pruning expired/invalid subscription:", sub.id);
+              const freshDb = loadDb();
+              freshDb.pushSubscriptions = freshDb.pushSubscriptions.filter((s: any) => s.id !== sub.id);
+              saveDb(freshDb);
+            }
+          });
+      }
+    });
+  }
+}
+
+// COMMUNICATIONS ENDPOINTS
+app.get("/api/comunicaciones", (req, res) => {
+  const db = loadDb();
+  if (!db.comunicaciones) db.comunicaciones = [];
+  res.json(db.comunicaciones);
+});
+
+app.post("/api/comunicaciones/send", (req, res) => {
+  const { sender, senderRole, title, message, audience, courseId } = req.body;
+  const db = loadDb();
+  if (!db.comunicaciones) db.comunicaciones = [];
+  
+  const nuevoComunicado = {
+    id: "com-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
+    titulo: title,
+    mensaje: message,
+    fecha: new Date().toISOString().replace('T', ' ').substring(0, 16),
+    remitente: sender || "Dirección",
+    rolRemitente: senderRole || "sistema",
+    audiencia: audience || "todos",
+    courseId: courseId || "",
+    leidoPor: []
+  };
+  
+  db.comunicaciones.push(nuevoComunicado);
+  saveDb(db);
+  
+  broadcastNotification(nuevoComunicado);
+  
+  logAction(sender || "admin", "Envío de Comunicado", `Se envió un aviso general titulado: ${title} a la audiencia: ${audience}.`);
+  res.json({ success: true, comunicado: nuevoComunicado });
+});
+
+app.post("/api/comunicaciones/read", (req, res) => {
+  const { userId, comunicadoId } = req.body;
+  const db = loadDb();
+  if (!db.comunicaciones) db.comunicaciones = [];
+  
+  const idx = db.comunicaciones.findIndex((c: any) => c.id === comunicadoId);
+  if (idx !== -1) {
+    if (!db.comunicaciones[idx].leidoPor) db.comunicaciones[idx].leidoPor = [];
+    if (!db.comunicaciones[idx].leidoPor.includes(userId)) {
+      db.comunicaciones[idx].leidoPor.push(userId);
+      saveDb(db);
+    }
+    return res.json({ success: true, comunicado: db.comunicaciones[idx] });
+  }
+  res.status(404).json({ success: false, message: "Comunicado no encontrado." });
+});
+
+// WEB PUSH SUBSCRIPTION ENDPOINTS
+app.get("/api/push/key", (req, res) => {
+  res.json({ publicKey: vapidKeys.publicKey });
+});
+
+app.post("/api/push/subscribe", (req, res) => {
+  const { subscription, userId, role } = req.body;
+  if (!subscription || !subscription.endpoint) {
+    return res.status(400).json({ success: false, message: "Subscription is required." });
+  }
+
+  const db = loadDb();
+  if (!db.pushSubscriptions) db.pushSubscriptions = [];
+
+  const exists = db.pushSubscriptions.some((sub: any) => sub.subscription.endpoint === subscription.endpoint);
+  if (!exists) {
+    db.pushSubscriptions.push({
+      id: "sub-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
+      subscription,
+      userId: userId || null,
+      role: role || null,
+      createdAt: new Date().toISOString()
+    });
+    saveDb(db);
+  }
+
+  res.json({ success: true, message: "Subscribed successfully to background push notifications." });
+});
+
+app.post("/api/push/unsubscribe", (req, res) => {
+  const { endpoint } = req.body;
+  if (!endpoint) {
+    return res.status(400).json({ success: false, message: "Endpoint is required." });
+  }
+
+  const db = loadDb();
+  if (!db.pushSubscriptions) db.pushSubscriptions = [];
+
+  const initialLength = db.pushSubscriptions.length;
+  db.pushSubscriptions = db.pushSubscriptions.filter((sub: any) => sub.subscription.endpoint !== endpoint);
+
+  if (db.pushSubscriptions.length !== initialLength) {
+    saveDb(db);
+  }
+
+  res.json({ success: true, message: "Unsubscribed successfully." });
+});
+
+app.get("/api/comunicaciones/stream", (req, res) => {
+  const { userId, role } = req.query;
+  
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-cache",
+    "Connection": "keep-alive"
+  });
+  
+  res.write("data: " + JSON.stringify({ type: "ping", message: "Conexión SSE establecida con éxito." }) + "\n\n");
+  
+  const clientId = Date.now().toString() + "-" + Math.random().toString(36).substring(2, 9);
+  const newClient = {
+    id: clientId,
+    userId: userId ? userId.toString() : "anonymous",
+    role: role ? role.toString() : "guest",
+    res
+  };
+  
+  sseClients.push(newClient);
+  
+  req.on("close", () => {
+    sseClients = sseClients.filter(c => c.id !== clientId);
+  });
+});
+
 app.post("/api/attendance/mark", (req, res) => {
   const { teacher, attendanceRecords } = req.body; // Array of records
   const db = loadDb();
@@ -1327,6 +1601,30 @@ app.post("/api/attendance/mark", (req, res) => {
       hora: record.hora || currentLocalTime,
       docente: record.docente || teacher || "Docente"
     });
+
+    if (record.estado === "Ausente") {
+      const student = db.users.find((u: any) => u.id === record.estudianteId);
+      const studentName = student ? student.nombreCompleto : "Estudiante";
+      
+      const alertId = "com-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
+      const alertMsg = {
+        id: alertId,
+        titulo: "⚠️ Alerta de Inasistencia: " + studentName,
+        mensaje: `Estimado(a) tutor(a), le informamos que el estudiante ${studentName} ha sido reportado AUSENTE hoy en la asignatura de ${record.materiaNombre} por el docente ${record.docente || teacher || "Docente"}.`,
+        fecha: new Date().toISOString().replace('T', ' ').substring(0, 16),
+        remitente: "Control de Asistencia Automático",
+        rolRemitente: "sistema",
+        audiencia: "padres",
+        estudianteId: record.estudianteId,
+        leidoPor: []
+      };
+      
+      if (!db.comunicaciones) db.comunicaciones = [];
+      db.comunicaciones.push(alertMsg);
+      
+      // Broadcast via SSE immediately
+      broadcastNotification(alertMsg);
+    }
   });
   
   // Also prune after marking
@@ -1799,6 +2097,9 @@ app.get("/api/landing", (req, res) => {
   if (!landing.technicalFamilies || !landing.technicalFamilies.families) {
     landing.technicalFamilies = defaultDb.landingData.technicalFamilies;
   }
+  if (!landing.staff || !landing.staff.members) {
+    landing.staff = defaultDb.landingData.staff;
+  }
 
   if (landing.aboutUs && !landing.about) {
     landing.about = landing.aboutUs;
@@ -1882,6 +2183,98 @@ app.post("/api/suggestions/submit", (req, res) => {
   );
   
   res.json({ success: true, submission });
+});
+
+// --- CARNET TEMPLATE & PUBLIC CREDENTIAL ENDPOINTS ---
+app.get("/api/carnet-templates", (req, res) => {
+  const db = loadDb();
+  if (!db.carnetTemplates) db.carnetTemplates = [];
+  res.json(db.carnetTemplates);
+});
+
+app.post("/api/carnet-templates/create", (req, res) => {
+  const { template, creator } = req.body;
+  if (!template || !template.nombre) {
+    return res.status(400).json({ success: false, message: "El nombre de la plantilla es requerido." });
+  }
+
+  const db = loadDb();
+  if (!db.carnetTemplates) db.carnetTemplates = [];
+
+  const newTemplate = {
+    id: "tpl-" + Date.now(),
+    nombre: template.nombre,
+    tipo: template.tipo || "todos", // "estudiante" | "docente" | "todos"
+    imagenFondo: template.imagenFondo || "", // Base64 design image
+    textColor: template.textColor || "#5a2d1a",
+    accentColor: template.accentColor || "#d4af37",
+    esDefault: template.esDefault || false,
+    coords: template.coords || {
+      photoX: 10, photoY: 30, photoW: 30, photoH: 35,
+      nameX: 50, nameY: 42,
+      courseX: 50, courseY: 52,
+      usernameX: 50, usernameY: 62,
+      qrX: 74, qrY: 30, qrSize: 20
+    }
+  };
+
+  // If set as default, remove default flag from other templates of the same type
+  if (newTemplate.esDefault) {
+    db.carnetTemplates.forEach((t: any) => {
+      if (t.tipo === newTemplate.tipo) {
+        t.esDefault = false;
+      }
+    });
+  }
+
+  db.carnetTemplates.push(newTemplate);
+  saveDb(db);
+  logAction(creator || "admin", "Creación de Plantilla de Carnet", `Se creó la plantilla de carnet: ${newTemplate.nombre}.`);
+  res.json({ success: true, template: newTemplate });
+});
+
+app.post("/api/carnet-templates/delete", (req, res) => {
+  const { id, modifier } = req.body;
+  if (!id) {
+    return res.status(400).json({ success: false, message: "ID de plantilla es requerido." });
+  }
+
+  const db = loadDb();
+  if (!db.carnetTemplates) db.carnetTemplates = [];
+
+  const tpl = db.carnetTemplates.find((t: any) => t.id === id);
+  if (tpl) {
+    db.carnetTemplates = db.carnetTemplates.filter((t: any) => t.id !== id);
+    saveDb(db);
+    logAction(modifier || "admin", "Eliminación de Plantilla de Carnet", `Se eliminó la plantilla de carnet: ${tpl.nombre}.`);
+    return res.json({ success: true });
+  }
+  res.status(404).json({ success: false, message: "Plantilla no encontrada." });
+});
+
+app.get("/api/public-user-credential", (req, res) => {
+  const { id } = req.query;
+  if (!id) {
+    return res.status(400).json({ success: false, message: "ID de usuario es requerido." });
+  }
+
+  const db = loadDb();
+  const user = db.users.find((u: any) => u.id === id);
+  if (!user) {
+    return res.status(404).json({ success: false, message: "Usuario no encontrado." });
+  }
+
+  res.json({
+    success: true,
+    user: {
+      id: user.id,
+      nombreCompleto: user.nombreCompleto,
+      username: user.username,
+      role: user.role,
+      fotografia: user.fotografia || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
+      password: user.password || (user.username + "123")
+    }
+  });
 });
 
 // Serve frontend assets

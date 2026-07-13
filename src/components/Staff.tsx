@@ -9,17 +9,42 @@ import { User as UserType } from '../types';
 import { motion } from 'motion/react';
 
 export default function Staff() {
-  const [management, setManagement] = useState<UserType[]>([]);
+  const [management, setManagement] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [header, setHeader] = useState({
+    title: "Equipo de Gestión y Docentes",
+    subtitle: "Liderazgo Académico de Primer Orden",
+    description: "Nuestros líderes pedagógicos y directivos cuentan con altos niveles de especialización y una vocación irrenunciable con el crecimiento intelectual, técnico y ético de la juventud de nuestro politécnico."
+  });
 
   useEffect(() => {
-    fetch('/api/users')
+    fetch('/api/landing')
       .then(res => res.json())
       .then(data => {
-        // Filter administrators, directors and teachers
-        const staffList = data.filter((u: UserType) => u.role === 'admin' || u.role === 'director' || u.role === 'docente');
-        setManagement(staffList);
-        setLoading(false);
+        if (data.staff) {
+          setHeader({
+            title: data.staff.title || "Equipo de Gestión y Docentes",
+            subtitle: data.staff.subtitle || "Liderazgo Académico de Primer Orden",
+            description: data.staff.description || "Nuestros líderes pedagógicos y directivos cuentan con altos niveles de especialización y una vocación irrenunciable con el crecimiento intelectual, técnico y ético de la juventud de nuestro politécnico."
+          });
+          if (Array.isArray(data.staff.members)) {
+            // Filter only active members for public web
+            const activeOnes = data.staff.members.filter((m: any) => m.activo !== false);
+            setManagement(activeOnes);
+            setLoading(false);
+            return;
+          }
+        }
+        
+        // Fallback to fetching system users of specific roles
+        fetch('/api/users')
+          .then(res => res.json())
+          .then(usersData => {
+            const staffList = usersData.filter((u: UserType) => u.role === 'admin' || u.role === 'director' || u.role === 'docente');
+            setManagement(staffList);
+            setLoading(false);
+          })
+          .catch(() => setLoading(false));
       })
       .catch(err => {
         console.error("Error loading staff:", err);
@@ -69,7 +94,7 @@ export default function Staff() {
           >
             <Sparkles className="h-3.5 w-3.5 text-[#102A43]" />
             <span className="text-[#102A43] font-bold text-[10px] uppercase tracking-widest font-sans">
-              Equipo de Gestión y Docentes
+              {header.title}
             </span>
           </motion.div>
           
@@ -80,7 +105,7 @@ export default function Staff() {
             transition={{ duration: 0.6 }}
             className="font-display text-4xl sm:text-5xl font-black mt-2 tracking-tight text-neutral-900 leading-tight"
           >
-            Liderazgo Académico de Primer Orden
+            {header.subtitle}
           </motion.h2>
           
           <motion.p 
@@ -90,7 +115,7 @@ export default function Staff() {
             transition={{ duration: 0.6, delay: 0.15 }}
             className="mt-5 text-neutral-600 text-base leading-relaxed font-light"
           >
-            Nuestros líderes pedagógicos y directivos cuentan con altos niveles de especialización y una vocación irrenunciable con el crecimiento intelectual, técnico y ético de la juventud de nuestro politécnico.
+            {header.description}
           </motion.p>
         </div>
 
@@ -156,7 +181,7 @@ export default function Staff() {
                             ? 'bg-amber-100 text-amber-900 border border-amber-200/40' 
                             : 'bg-blue-50 text-blue-900 border border-blue-100'
                         }`}>
-                          {staff.role === 'admin' ? 'Administrador' : staff.role === 'director' ? 'Directora' : 'Docente'}
+                          {staff.role === 'admin' ? 'Administrador' : staff.role === 'director' ? 'Director' : (staff.role === 'docente' ? 'Docente' : staff.role)}
                         </span>
                         
                         {staff.especialidad && (

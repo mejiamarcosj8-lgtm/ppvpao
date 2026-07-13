@@ -842,7 +842,7 @@ export default function AttendanceReportView({
               
               <button
                 onClick={handleDownloadDoc}
-                className="flex items-center space-x-1.5 bg-blue-650 hover:bg-blue-600 text-white font-bold px-4 py-2 rounded-lg text-xs uppercase tracking-wider transition-all cursor-pointer shadow-md"
+                className="flex items-center space-x-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2 rounded-lg text-xs uppercase tracking-wider transition-all cursor-pointer shadow-md"
                 title="Descargar como documento de Microsoft Word editable (.doc)"
               >
                 <Download className="h-4 w-4" />
@@ -851,7 +851,7 @@ export default function AttendanceReportView({
 
               <button
                 onClick={handleDownloadHtml}
-                className="flex items-center space-x-1.5 bg-emerald-650 hover:bg-emerald-600 text-white font-bold px-4 py-2 rounded-lg text-xs uppercase tracking-wider transition-all cursor-pointer shadow-md"
+                className="flex items-center space-x-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-lg text-xs uppercase tracking-wider transition-all cursor-pointer shadow-md"
                 title="Descargar como página web independiente para imprimir sin restricciones"
               >
                 <FileDown className="h-4 w-4" />
@@ -1191,8 +1191,8 @@ export default function AttendanceReportView({
                   <div className="h-14 w-48 border-b border-neutral-400 flex items-end justify-center mb-2 italic text-xs text-neutral-400">
                     {allCoursesCompleted ? 'Firma autorizada' : 'Sello de Borrador'}
                   </div>
-                  <strong className="text-xs text-neutral-800 block">Dra. Altagracia Mercedes</strong>
-                  <span className="text-[10px] text-neutral-400 block font-light">Directora General</span>
+                  <strong className="text-xs text-neutral-800 block">Dr. Alejandro Mercedes</strong>
+                  <span className="text-[10px] text-neutral-400 block font-light">Director General</span>
                   <span className="text-[9px] text-neutral-400 block font-light italic">Politécnico Prof. Víctor Pascual Agüero (PPVPA)</span>
                 </div>
 
