@@ -1,0 +1,78 @@
+{
+  "entities": {
+    "Config": {
+      "title": "Config",
+      "description": "Configuración institucional del Centro Educativo",
+      "type": "object",
+      "properties": {
+        "nombreCentro": {
+          "type": "string",
+          "description": "Nombre oficial del centro educativo"
+        },
+        "eslogan": {
+          "type": "string",
+          "description": "Eslogan del centro"
+        },
+        "logo": {
+          "type": "string",
+          "description": "URL del logo"
+        },
+        "colorPrimario": {
+          "type": "string",
+          "description": "Color primario en formato hexadecimal"
+        },
+        "colorSecundario": {
+          "type": "string",
+          "description": "Color secundario en formato hexadecimal"
+        },
+        "telefono": {
+          "type": "string",
+          "description": "Teléfono de contacto"
+        },
+        "correo": {
+          "type": "string",
+          "description": "Correo electrónico de contacto"
+        },
+        "direccion": {
+          "type": "string",
+          "description": "Dirección física del centro"
+        },
+        "bannerPrincipal": {
+          "type": "string",
+          "description": "URL de la imagen del banner principal"
+        },
+        "calendarioEscolarUrl": {
+          "type": "string",
+          "description": "URL del calendario escolar oficial"
+        },
+        "anoEscolar": {
+          "type": "string",
+          "description": "Año escolar activo (ej. 2026-2027)"
+        },
+        "periodoActivo": {
+          "type": "string",
+          "description": "Periodo académico activo (ej. P1)"
+        }
+      },
+      "required": ["nombreCentro", "correo", "telefono", "direccion"]
+    },
+    "LiceoDataContainer": {
+      "title": "LiceoDataContainer",
+      "description": "Contenedor genérico para almacenar arrays y configuraciones estructuradas bajo una clave en Firestore",
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "object",
+          "description": "Arreglos de datos o configuraciones del sistema indexadas por clave"
+        }
+      },
+      "required": ["value"]
+    }
+  },
+  "firestore": {
+    "/liceo_data/{key}": {
+      "schema": "LiceoDataContainer",
+      "description": "Colección de almacenamiento principal para persistir las entidades de gestión académica y configuración"
+    }
+  }
+}

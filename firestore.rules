@@ -1,0 +1,62 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened helper functions
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // List of allowed system document keys
+    function isValidKey(key) {
+      return key in [
+        "config",
+        "users",
+        "courses",
+        "subjects",
+        "grades",
+        "attendance",
+        "tasks",
+        "news",
+        "events",
+        "auditLogs",
+        "landingData",
+        "observations",
+        "citations",
+        "suggestions"
+      ];
+    }
+
+    // 2. Collection Match Block for Central Liceo Data
+    match /liceo_data/{key} {
+      allow get: if isValidKey(key) && isValidId(key);
+      allow list: if false; // Deny broad list queries to prevent total database sweeps
+      
+      // Enforce the single "value" property container schema to prevent ghost fields
+      allow create: if isValidKey(key) 
+        && isValidId(key)
+        && incoming().keys().hasAll(['value']) 
+        && incoming().keys().size() == 1;
+
+      allow update: if isValidKey(key)
+        && isValidId(key)
+        && incoming().keys().hasAll(['value'])
+        && incoming().keys().size() == 1;
+
+      allow delete: if false; // Deletion of central system collections is prohibited
+    }
+  }
+}

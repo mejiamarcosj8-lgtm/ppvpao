@@ -1,0 +1,200 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState, useEffect } from 'react';
+import { Mail, Shield, User, Globe, Sparkles, Award, GraduationCap } from 'lucide-react';
+import { User as UserType } from '../types';
+import { motion } from 'motion/react';
+
+export default function Staff() {
+  const [management, setManagement] = useState<UserType[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetch('/api/users')
+      .then(res => res.json())
+      .then(data => {
+        // Filter administrators, directors and teachers
+        const staffList = data.filter((u: UserType) => u.role === 'admin' || u.role === 'director' || u.role === 'docente');
+        setManagement(staffList);
+        setLoading(false);
+      })
+      .catch(err => {
+        console.error("Error loading staff:", err);
+        setLoading(false);
+      });
+  }, []);
+
+  const containerVariants = {
+    hidden: { opacity: 0 },
+    visible: {
+      opacity: 1,
+      transition: {
+        staggerChildren: 0.12,
+      },
+    },
+  };
+
+  const cardVariants = {
+    hidden: { opacity: 0, y: 30 },
+    visible: {
+      opacity: 1,
+      y: 0,
+      transition: {
+        type: "spring",
+        stiffness: 100,
+        damping: 15
+      },
+    },
+  };
+
+  return (
+    <section id="gestion" className="py-28 bg-gradient-to-b from-white via-neutral-50 to-neutral-100 text-neutral-900 scroll-mt-10 overflow-hidden relative">
+      {/* Abstract high-end branding vectors behind staff */}
+      <div className="absolute top-0 right-0 w-80 h-80 bg-blue-100/30 rounded-full blur-3xl pointer-events-none -z-0" />
+      <div className="absolute bottom-0 left-0 w-96 h-96 bg-amber-100/20 rounded-full blur-3xl pointer-events-none -z-0" />
+      
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+        
+        {/* Header */}
+        <div className="text-center max-w-3xl mx-auto mb-20">
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, margin: "-100px" }}
+            transition={{ duration: 0.5 }}
+            className="inline-flex items-center space-x-2 bg-[#102A43]/5 border border-[#102A43]/10 px-4 py-2 rounded-full mb-4"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-[#102A43]" />
+            <span className="text-[#102A43] font-bold text-[10px] uppercase tracking-widest font-sans">
+              Equipo de Gestión y Docentes
+            </span>
+          </motion.div>
+          
+          <motion.h2 
+            initial={{ opacity: 0, y: 15 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, margin: "-100px" }}
+            transition={{ duration: 0.6 }}
+            className="font-display text-4xl sm:text-5xl font-black mt-2 tracking-tight text-neutral-900 leading-tight"
+          >
+            Liderazgo Académico de Primer Orden
+          </motion.h2>
+          
+          <motion.p 
+            initial={{ opacity: 0, y: 15 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, margin: "-100px" }}
+            transition={{ duration: 0.6, delay: 0.15 }}
+            className="mt-5 text-neutral-600 text-base leading-relaxed font-light"
+          >
+            Nuestros líderes pedagógicos y directivos cuentan con altos niveles de especialización y una vocación irrenunciable con el crecimiento intelectual, técnico y ético de la juventud de nuestro politécnico.
+          </motion.p>
+        </div>
+
+        {loading ? (
+          <div className="flex flex-col items-center justify-center py-12 space-y-3">
+            <div className="animate-spin h-8 w-8 border-3 border-[#102A43] border-t-transparent rounded-full" />
+            <span className="text-xs text-neutral-400 font-mono">Cargando personal académico...</span>
+          </div>
+        ) : (
+          /* Staff cards grid */
+          <motion.div 
+            variants={containerVariants}
+            initial="hidden"
+            whileInView="visible"
+            viewport={{ once: true, margin: "-100px" }}
+            className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8"
+          >
+            {management.map((staff) => (
+              <motion.div 
+                key={staff.id} 
+                variants={cardVariants}
+                whileHover={{ y: -8, transition: { duration: 0.3 } }}
+                className="bg-white/80 backdrop-blur-xl border border-white hover:border-[#102A43]/20 rounded-3xl p-8 shadow-xl shadow-neutral-100/80 hover:shadow-2xl hover:shadow-blue-900/5 transition-all duration-500 flex flex-col justify-between relative overflow-hidden group"
+              >
+                {/* Visual subtle card glow */}
+                <div className="absolute top-0 right-0 w-28 h-28 bg-gradient-to-br from-[#102A43]/5 to-transparent rounded-bl-full pointer-events-none group-hover:from-[#102A43]/10 transition-colors duration-500" />
+                
+                <div className="relative z-10">
+                  <div className="flex items-center space-x-5 mb-6 pb-6 border-b border-neutral-100">
+                    
+                    {/* Exquisite image border with hover glow */}
+                    <div className="relative shrink-0">
+                      <div className="absolute inset-0 bg-gradient-to-tr from-[#102A43] to-amber-400 rounded-full blur-xs opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+                      <div className="relative p-0.5 bg-gradient-to-tr from-neutral-200 to-neutral-300 group-hover:from-[#102A43] group-hover:to-amber-400 rounded-full transition-all duration-500">
+                        <img 
+                          src={staff.fotografia || "https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=150&auto=format&fit=crop&q=80"} 
+                          alt={staff.nombreCompleto} 
+                          className="w-16 h-16 rounded-full object-cover border-2 border-white bg-white shadow-inner"
+                          referrerPolicy="no-referrer"
+                        />
+                      </div>
+                      <div className="absolute -bottom-1 -right-1 bg-white border border-neutral-100 rounded-full p-1.5 shadow-sm">
+                        {staff.role === 'admin' ? (
+                          <Award className="h-3 w-3 text-amber-500" />
+                        ) : staff.role === 'director' ? (
+                          <Shield className="h-3 w-3 text-[#102A43]" />
+                        ) : (
+                          <GraduationCap className="h-3 w-3 text-blue-600" />
+                        )}
+                      </div>
+                    </div>
+
+                    <div>
+                      <h3 className="font-display font-extrabold text-lg text-neutral-800 leading-tight group-hover:text-[#102A43] transition-colors duration-300">
+                        {staff.nombreCompleto}
+                      </h3>
+                      
+                      <div className="flex flex-wrap gap-1.5 mt-2">
+                        <span className={`text-[9px] font-extrabold uppercase tracking-widest px-2.5 py-1 rounded-full inline-block ${
+                          staff.role === 'director' 
+                            ? 'bg-[#102A43] text-white' 
+                            : staff.role === 'admin' 
+                            ? 'bg-amber-100 text-amber-900 border border-amber-200/40' 
+                            : 'bg-blue-50 text-blue-900 border border-blue-100'
+                        }`}>
+                          {staff.role === 'admin' ? 'Administrador' : staff.role === 'director' ? 'Directora' : 'Docente'}
+                        </span>
+                        
+                        {staff.especialidad && (
+                          <span className="text-[10px] text-neutral-500 bg-neutral-100/80 px-2 py-0.5 rounded-md font-medium border border-neutral-200/40">
+                            {staff.especialidad}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className="text-sm text-neutral-600 leading-relaxed font-light mb-6 line-clamp-4 group-hover:text-neutral-700 transition-colors">
+                    {staff.biografia || "Miembro de la gestión institucional enfocado en la excelencia formativa, el desarrollo de proyectos y el cumplimiento de las normativas cívicas."}
+                  </p>
+                </div>
+
+                {/* Card footer details */}
+                <div className="border-t border-neutral-100 pt-5 flex items-center justify-between text-xs text-neutral-400 relative z-10">
+                  <div className="flex items-center space-x-2 group/email">
+                    <div className="p-1.5 bg-neutral-50 rounded-lg group-hover:bg-[#102A43]/5 transition-colors">
+                      <Mail className="h-3.5 w-3.5 text-neutral-400 group-hover:text-[#102A43] transition-colors" />
+                    </div>
+                    <span className="font-mono text-[11px] tracking-tight text-neutral-500 group-hover/email:text-neutral-800 transition-colors break-all">
+                      {staff.correo}
+                    </span>
+                  </div>
+                  
+                  <div className="flex items-center space-x-1 shrink-0">
+                    <Shield className="h-3.5 w-3.5 text-[#102A43]/40" />
+                    <span className="text-[10px] font-bold text-neutral-400">Oficial</span>
+                  </div>
+                </div>
+
+              </motion.div>
+            ))}
+          </motion.div>
+        )}
+      </div>
+    </section>
+  );
+}

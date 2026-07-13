@@ -1,0 +1,8 @@
+{
+  "name": "Politécnico Prof. Víctor Pascual Agüero (PPVPA)",
+  "description": "Sitio web institucional y plataforma de gestión académica integral (ERP/CRM) para el Politécnico Prof. Víctor Pascual Agüero (PPVPA) de República Dominicana.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
