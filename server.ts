@@ -6,6 +6,7 @@
 import express from "express";
 import path from "path";
 import fs from "fs";
+import cors from "cors";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
@@ -14,6 +15,8 @@ import { getFirestore, doc, getDoc, setDoc, deleteDoc } from "firebase/firestore
 import webpush from "web-push";
 import sharp from "sharp";
 import nodemailer from "nodemailer";
+import initialDatabaseStore from "./database_store.json";
+import initialFirebaseConfig from "./firebase-applet-config.json";
 
 dotenv.config();
 
@@ -41,7 +44,7 @@ const firebaseConfigPath = path.join(process.cwd(), "firebase-applet-config.json
 let firebaseApp: any = null;
 let firestoreDb: any = null;
 
-let configData: any = {};
+let configData: any = initialFirebaseConfig || {};
 if (fs.existsSync(firebaseConfigPath)) {
   try {
     const configStr = fs.readFileSync(firebaseConfigPath, "utf-8").trim();
@@ -778,6 +781,7 @@ async function saveToFirestore(key: string, value: any) {
 
 // Initialize Express
 const app = express();
+app.use(cors());
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ limit: "50mb", extended: true }));
 
@@ -1431,10 +1435,14 @@ function loadDb() {
 
     let db: any;
     if (fs.existsSync(DB_FILE)) {
-      const data = fs.readFileSync(DB_FILE, "utf-8");
-      db = JSON.parse(data);
+      try {
+        const data = fs.readFileSync(DB_FILE, "utf-8");
+        db = JSON.parse(data);
+      } catch (err) {
+        db = JSON.parse(JSON.stringify(initialDatabaseStore || defaultDb));
+      }
     } else {
-      db = JSON.parse(JSON.stringify(defaultDb));
+      db = JSON.parse(JSON.stringify(initialDatabaseStore || defaultDb));
     }
 
     let updated = false;

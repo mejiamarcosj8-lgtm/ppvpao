@@ -1,9 +1,14 @@
 {
   "version": 2,
+  "functions": {
+    "api/**/*.ts": {
+      "includeFiles": "database_store.json,firebase-applet-config.json,public/**,assets/**"
+    }
+  },
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "/api/index.ts"
+      "destination": "/api/index.ts?path=$1"
     },
     {
       "source": "/(.*)",
