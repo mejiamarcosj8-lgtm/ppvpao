@@ -41,42 +41,52 @@ const firebaseConfigPath = path.join(process.cwd(), "firebase-applet-config.json
 let firebaseApp: any = null;
 let firestoreDb: any = null;
 
+let configData: any = {};
 if (fs.existsSync(firebaseConfigPath)) {
   try {
     const configStr = fs.readFileSync(firebaseConfigPath, "utf-8").trim();
     if (configStr) {
-      const configData = JSON.parse(configStr);
-      firebaseApp = initializeApp({
-        apiKey: configData.apiKey,
-        authDomain: configData.authDomain,
-        projectId: configData.projectId,
-        storageBucket: configData.storageBucket,
-        messagingSenderId: configData.messagingSenderId,
-        appId: configData.appId
-      });
-      // Initialize Firestore with custom database ID
-      let dbId = configData.firestoreDatabaseId || "(default)";
-      firestoreDb = getFirestore(firebaseApp, dbId);
-      console.log("Firebase Firestore initialized with Project ID:", configData.projectId, "Database ID:", dbId);
+      configData = JSON.parse(configStr);
+    }
+  } catch (err) {
+    console.error("Failed to read firebase-applet-config.json:", err);
+  }
+}
 
-      // Async self-healing connection test
-      if (dbId !== "(default)") {
-        console.log(`[Firebase] Testing connectivity to custom database: '${dbId}'...`);
-        getDoc(doc(firestoreDb, "liceo_data", "config"))
-          .then(() => {
-            console.log(`[Firebase] Connection verified on custom database ID: '${dbId}'`);
-          })
-          .catch((err: any) => {
-            const msg = String(err.message || err).toLowerCase();
-            if (msg.includes("permission") || msg.includes("insufficient") || msg.includes("denied")) {
-              console.warn(`[Firebase] Permission denied on custom database '${dbId}'. Self-healing: Falling back to '(default)' database.`);
-              firestoreDb = getFirestore(firebaseApp, "(default)");
-              console.log("[Firebase] Successfully fell back to '(default)' database.");
-            } else {
-              console.log(`[Firebase] Connectivity test on '${dbId}' completed:`, err.message || err);
-            }
-          });
-      }
+const fbProjectId = process.env.VITE_FIREBASE_PROJECT_ID || process.env.FIREBASE_PROJECT_ID || configData.projectId || "ppvpadb";
+const fbApiKey = process.env.VITE_FIREBASE_API_KEY || process.env.FIREBASE_API_KEY || configData.apiKey || "AIzaSyB4RjeeH6D7MYVPqmRMWZjUwGypFYy5dUI";
+const fbAuthDomain = process.env.VITE_FIREBASE_AUTH_DOMAIN || process.env.FIREBASE_AUTH_DOMAIN || configData.authDomain || "ppvpadb.firebaseapp.com";
+const fbDatabaseId = process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID || process.env.FIREBASE_FIRESTORE_DATABASE_ID || configData.firestoreDatabaseId || "ai-studio-politcnicoprofvc-ac74bbd8-f7e9-4f92-b74e-24e711592515";
+const fbStorageBucket = process.env.VITE_FIREBASE_STORAGE_BUCKET || process.env.FIREBASE_STORAGE_BUCKET || configData.storageBucket || "ppvpadb.firebasestorage.app";
+const fbMessagingSenderId = process.env.VITE_FIREBASE_MESSAGING_SENDER_ID || process.env.FIREBASE_MESSAGING_SENDER_ID || configData.messagingSenderId || "188891679667";
+const fbAppId = process.env.VITE_FIREBASE_APP_ID || process.env.FIREBASE_APP_ID || configData.appId || "1:188891679667:web:9836c05317be884d0719c6";
+
+if (fbProjectId && fbApiKey) {
+  try {
+    firebaseApp = initializeApp({
+      apiKey: fbApiKey,
+      authDomain: fbAuthDomain,
+      projectId: fbProjectId,
+      storageBucket: fbStorageBucket,
+      messagingSenderId: fbMessagingSenderId,
+      appId: fbAppId
+    });
+    let dbId = fbDatabaseId || "(default)";
+    firestoreDb = getFirestore(firebaseApp, dbId);
+    console.log("Firebase Firestore initialized with Project ID:", fbProjectId, "Database ID:", dbId);
+
+    if (dbId !== "(default)") {
+      getDoc(doc(firestoreDb, "liceo_data", "config"))
+        .then(() => {
+          console.log(`[Firebase] Connection verified on custom database ID: '${dbId}'`);
+        })
+        .catch((err: any) => {
+          const msg = String(err.message || err).toLowerCase();
+          if (msg.includes("permission") || msg.includes("insufficient") || msg.includes("denied")) {
+            console.warn(`[Firebase] Permission denied on custom database '${dbId}'. Self-healing: Falling back to '(default)' database.`);
+            firestoreDb = getFirestore(firebaseApp, "(default)");
+          }
+        });
     }
   } catch (err) {
     console.error("Failed to initialize Firebase:", err);
@@ -442,7 +452,7 @@ async function saveKeyToFirestore(key: string, value: any) {
         await setDoc(indexDocRef, { value: cloudIndex });
       }
 
-      fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), "utf-8");
+      safeWriteDbFile(db);
       return;
     } catch (err: any) {
       if (isQuotaExceededError(err)) {
@@ -539,7 +549,7 @@ async function syncFromFirestore(direction: "pull" | "push" | "auto" = "auto") {
                   
                   localSyncMeta[subkey] = cloudTime;
                   localModified = true;
-                  fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), "utf-8");
+                  safeWriteDbFile(db);
                 }
               }
             } else {
@@ -555,7 +565,7 @@ async function syncFromFirestore(direction: "pull" | "push" | "auto" = "auto") {
                   const { merged } = mergeArrayByIdLocalWins(localValue, cloudData.value);
                   finalValue = merged;
                   db.landingData[section] = merged;
-                  fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), "utf-8");
+                  safeWriteDbFile(db);
                 }
               }
               
@@ -600,7 +610,7 @@ async function syncFromFirestore(direction: "pull" | "push" | "auto" = "auto") {
               
               localSyncMeta[key] = cloudTime;
               localModified = true;
-              fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), "utf-8");
+              safeWriteDbFile(db);
             }
           } else {
             // Local is newer
@@ -621,7 +631,7 @@ async function syncFromFirestore(direction: "pull" | "push" | "auto" = "auto") {
                   }
                 }
               }
-              fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), "utf-8");
+              safeWriteDbFile(db);
             }
             
             await saveKeyToFirestore(key, finalValue);
@@ -644,7 +654,7 @@ async function syncFromFirestore(direction: "pull" | "push" | "auto" = "auto") {
       
       if (localModified) {
         cachedDb = db;
-        fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), "utf-8");
+        safeWriteDbFile(db);
       }
       
     } else {
@@ -693,7 +703,7 @@ async function syncFromFirestore(direction: "pull" | "push" | "auto" = "auto") {
               }
             }
           }
-          fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), "utf-8");
+          safeWriteDbFile(db);
         } catch (keyErr: any) {
           if (isQuotaExceededError(keyErr)) {
             quotaExceededDetected = true;
@@ -709,7 +719,7 @@ async function syncFromFirestore(direction: "pull" | "push" | "auto" = "auto") {
       }
       
       cachedDb = db;
-      fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), "utf-8");
+      safeWriteDbFile(db);
     }
   } catch (err: any) {
     if (isQuotaExceededError(err)) {
@@ -773,6 +783,19 @@ app.use(express.urlencoded({ limit: "50mb", extended: true }));
 
 const PORT = 3000;
 const DB_FILE = path.join(process.cwd(), "database_store.json");
+
+function safeWriteDbFile(data: any) {
+  try {
+    fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), "utf-8");
+  } catch (err) {
+    try {
+      const tmpFile = path.join("/tmp", "database_store.json");
+      fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), "utf-8");
+    } catch (e) {
+      console.warn("[Storage] Could not write local DB file (read-only filesystem):", err);
+    }
+  }
+}
 
 // Define Gemini AI
 const ai = process.env.GEMINI_API_KEY ? new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }) : null;
@@ -1627,7 +1650,7 @@ function loadDb() {
     }
 
     if (updated) {
-      fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), "utf-8");
+      safeWriteDbFile(db);
     }
 
     cachedDb = db;
@@ -1756,7 +1779,7 @@ function saveDb(data: any) {
     
     data.config._sync_meta["config"] = now;
 
-    fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), "utf-8");
+    safeWriteDbFile(data);
     
     if (firebaseApp) {
       setPendingSyncStatus(true);
@@ -2427,7 +2450,11 @@ if (fs.existsSync(keysPath)) {
   vapidKeys = JSON.parse(fs.readFileSync(keysPath, "utf-8"));
 } else {
   vapidKeys = webpush.generateVAPIDKeys();
-  fs.writeFileSync(keysPath, JSON.stringify(vapidKeys, null, 2), "utf-8");
+  try {
+    fs.writeFileSync(keysPath, JSON.stringify(vapidKeys, null, 2), "utf-8");
+  } catch (e) {
+    // Ignore read-only filesystem on Vercel
+  }
 }
 
 webpush.setVapidDetails(
@@ -3969,4 +3996,8 @@ async function startServer() {
   });
 }
 
-startServer();
+if (!process.env.VERCEL) {
+  startServer();
+}
+
+export default app;
