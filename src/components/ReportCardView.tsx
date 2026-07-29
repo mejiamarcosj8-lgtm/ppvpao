@@ -6,6 +6,8 @@ import {
   Edit, Trash2, RotateCcw, X
 } from 'lucide-react';
 import { User as UserType, Course, Subject, Grade, SystemConfig } from '../types';
+import { OFFICIAL_TECHNICAL_SUBJECTS, getGradeLevelFromCourseName } from '../lib/academicCatalog';
+import { getCourseFullName, getCourseTechnicalFamily, getCourseSectionCode } from '../utils/courseUtils';
 // @ts-ignore
 import logoDuarte from '../assets/images/logo_ppvpa_1783806650263.jpg';
 // @ts-ignore
@@ -64,6 +66,42 @@ export default function ReportCardView({
   showNotification,
   sysConfig
 }: ReportCardViewProps) {
+  const [logoBase64, setLogoBase64] = useState<string>('');
+  const [logoCupulaBase64, setLogoCupulaBase64] = useState<string>('');
+
+  useEffect(() => {
+    fetch(logoDuarte)
+      .then(res => {
+        if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
+        return res.blob();
+      })
+      .then(blob => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (typeof reader.result === 'string') {
+            setLogoBase64(reader.result);
+          }
+        };
+        reader.readAsDataURL(blob);
+      })
+      .catch(err => {
+        console.error('Error converting logo to base64:', err);
+      });
+
+    fetch(logoCupula)
+      .then(res => res.blob())
+      .then(blob => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (typeof reader.result === 'string') {
+            setLogoCupulaBase64(reader.result);
+          }
+        };
+        reader.readAsDataURL(blob);
+      })
+      .catch(err => console.error('Error converting dome logo to base64:', err));
+  }, []);
+
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [showDocument, setShowDocument] = useState(false);
@@ -558,7 +596,7 @@ export default function ReportCardView({
                           {course.nivel || 'Secundaria'}
                         </span>
                         <h4 className="text-base font-bold text-white group-hover:text-[#D4AF37] transition-colors mt-0.5">
-                          {course.nombre}
+                          {getCourseFullName(course)}
                         </h4>
                         <div className="flex items-center gap-2 mt-1.5 text-xs text-neutral-400">
                           <span>{studentsCount} Alumnos</span>
@@ -788,270 +826,539 @@ export default function ReportCardView({
               
               <button
                 onClick={handleDownloadDoc}
-                className="flex items-center space-x-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold px-4 py-2 rounded-lg text-xs uppercase tracking-wider transition-all cursor-pointer shadow-md"
+                className="flex items-center space-x-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold px-3 py-2 rounded-lg text-xs uppercase tracking-wider transition-all cursor-pointer shadow-md"
                 title="Descargar como documento de Microsoft Word editable (.doc)"
               >
                 <Download className="h-4 w-4" />
-                <span>Descargar Word (.doc)</span>
+                <span>Word (.doc)</span>
               </button>
 
               <button
                 onClick={handleDownloadHtml}
-                className="flex items-center space-x-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-lg text-xs uppercase tracking-wider transition-all cursor-pointer shadow-md"
+                className="flex items-center space-x-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-2 rounded-lg text-xs uppercase tracking-wider transition-all cursor-pointer shadow-md"
                 title="Descargar como página web independiente para imprimir sin restricciones"
               >
                 <FileDown className="h-4 w-4" />
-                <span>Descargar Web Imprimible (.html)</span>
+                <span>Web Imprimible</span>
               </button>
 
               <button
-                onClick={handlePrint}
-                className="flex items-center space-x-1.5 bg-[#D4AF37] hover:bg-[#F3D065] text-neutral-950 font-bold px-4 py-2 rounded-lg text-xs uppercase tracking-wider transition-all cursor-pointer shadow-md"
+                onClick={() => {
+                  const style = document.createElement('style');
+                  style.innerHTML = '@media print { @page { size: portrait; margin: 8mm; } }';
+                  document.head.appendChild(style);
+                  window.print();
+                }}
+                className="flex items-center space-x-1.5 bg-[#D4AF37] hover:bg-[#F3D065] text-neutral-950 font-bold px-3.5 py-2 rounded-lg text-xs uppercase tracking-wider transition-all cursor-pointer shadow-md"
+                title="Imprimir en Orientación Vertical (Portrait)"
               >
                 <Printer className="h-4 w-4" />
-                <span>Imprimir / PDF</span>
+                <span>Imprimir Vertical (Carta)</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  const style = document.createElement('style');
+                  style.innerHTML = '@media print { @page { size: landscape; margin: 8mm; } }';
+                  document.head.appendChild(style);
+                  window.print();
+                }}
+                className="flex items-center space-x-1.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold px-3.5 py-2 rounded-lg text-xs uppercase tracking-wider transition-all cursor-pointer shadow-md"
+                title="Imprimir en Orientación Horizontal (Landscape)"
+              >
+                <Printer className="h-4 w-4 rotate-90" />
+                <span>Imprimir Horizontal</span>
               </button>
             </div>
           </div>
 
           {/* Printable container sheet */}
-          <div 
-            id="boletin-calificaciones-oficial"
-            className="bg-white text-neutral-900 p-8 sm:p-12 md:p-16 rounded-2xl shadow-2xl max-w-4xl mx-auto border border-neutral-200 font-sans print:p-0 print:border-none print:shadow-none"
-          >
-            {/* Header section with school seal logo */}
-            <div className="flex items-start justify-between border-b-2 border-[#102A43] pb-6">
-              <div className="flex items-start space-x-5">
-                {/* School Logo without vectorization */}
-                <img 
-                  src={logoDuarte} 
-                  alt="Politécnico Prof. Víctor Pascual Agüero" 
-                  className="h-20 w-20 object-contain rounded-xl shrink-0" 
-                  referrerPolicy="no-referrer"
-                />
-                <div className="text-left">
-                  <span className="text-[11px] uppercase tracking-wider font-bold text-neutral-500">MINISTERIO DE EDUCACIÓN DE LA REPÚBLICA DOMINICANA</span>
-                  <h1 className="text-lg md:text-xl font-bold text-[#102A43] uppercase tracking-tight mt-0.5">
-                    {sysConfig?.nombreCentro || 'Politécnico Prof. Víctor Pascual Agüero (PPVPA)'}
-                  </h1>
-                  <p className="text-[11px] text-neutral-600 font-light mt-0.5 italic">
-                    "{sysConfig?.eslogan || 'Dios, Ciencia y Desarrollo'}" • Tel: {sysConfig?.telefono}
-                  </p>
-                  <p className="text-[10px] text-neutral-500 mt-0.5">
-                    Dirección: {sysConfig?.direccion || 'Santo Domingo, República Dominicana'}
-                  </p>
+          {(() => {
+            const techFam = getCourseTechnicalFamily(selectedCourse);
+            const isTechnicalCourse = techFam !== 'sin_tecnica' || Boolean(
+              selectedCourse?.salidaOptativa && 
+              selectedCourse.salidaOptativa !== 'sin_tecnica'
+            );
+
+            const gradeLvl = getGradeLevelFromCourseName(selectedCourse?.nombre || '');
+            const famKey = techFam === 'Comercio y Mercadeo' ? 'Comercio y Mercadeo' : (selectedCourse?.salidaOptativa === 'Comercio' || selectedCourse?.salidaOptativa === 'Comercio y Mercadeo' ? 'Comercio y Mercadeo' : 'Informatica');
+            const catList = isTechnicalCourse ? (OFFICIAL_TECHNICAL_SUBJECTS[famKey]?.[gradeLvl] || OFFICIAL_TECHNICAL_SUBJECTS['Informatica']?.[gradeLvl] || []) : [];
+
+            const rawDbTechSubjs = subjects.filter(s => s.cursoId === (selectedCourseId || selectedStudent.cursoId) && s.tipo === 'tecnica');
+
+            let techSubjs: Subject[] = [];
+            if (isTechnicalCourse && catList.length > 0) {
+              techSubjs = catList.map((mName, idx) => {
+                const match = rawDbTechSubjs.find(s => 
+                  s.nombre.toLowerCase().trim() === mName.toLowerCase().trim() ||
+                  (mName.toLowerCase().includes('ofimática') && s.nombre.toLowerCase().includes('ofimática'))
+                );
+                if (match) {
+                  return match;
+                }
+                return {
+                  id: `rpt-tech-${selectedCourse?.id || 'crs'}-${idx}`,
+                  nombre: mName,
+                  cursoId: selectedCourse?.id || '',
+                  docenteId: '',
+                  tipo: 'tecnica' as const,
+                  familiaTecnica: famKey as any
+                };
+              });
+            } else {
+              techSubjs = rawDbTechSubjs;
+            }
+
+            const officialAcademicNames = [
+              'Lengua Española',
+              'Lenguas Extranjeras (inglés)',
+              'Lenguas Extranjeras (Francés)',
+              'Matemática',
+              'Ciencias Sociales',
+              'Ciencias de la Naturaleza',
+              'Educación Artística',
+              'Educación Física',
+              'Formación Integral Humana y Religiosa'
+            ];
+
+            const overallAverage = getStudentGeneralAverage(selectedStudent.id);
+            const isPromoted = overallAverage >= 70;
+
+            return (
+              <div 
+                id="boletin-calificaciones-oficial"
+                className="bg-white text-neutral-900 p-4 sm:p-6 rounded-2xl shadow-2xl max-w-[1250px] mx-auto border border-neutral-300 font-sans print:p-0 print:border-none print:shadow-none print:max-w-none"
+              >
+                <style>{`
+                  @media print {
+                    @page { size: landscape; margin: 4mm; }
+                    body { background: white !important; padding: 0 !important; color: black !important; }
+                    #boletin-calificaciones-oficial { width: 100% !important; max-width: none !important; border: none !important; shadow: none !important; padding: 0 !important; margin: 0 !important; }
+                  }
+                `}</style>
+
+                {/* Top Header line with School details */}
+                <div className="flex items-center justify-between border-b-2 border-neutral-800 pb-2 mb-2">
+                  <div className="flex items-center space-x-3">
+                    <img 
+                      src={logoBase64 || logoDuarte} 
+                      alt="Logo PPVPA" 
+                      className="h-10 w-10 object-contain" 
+                      referrerPolicy="no-referrer"
+                    />
+                    <div>
+                      <span className="text-[7.5px] font-extrabold tracking-wider uppercase text-neutral-500 block">
+                        MINISTERIO DE EDUCACIÓN DE LA REPÚBLICA DOMINICANA
+                      </span>
+                      <h1 className="text-xs font-black text-[#102A43] uppercase tracking-tight">
+                        {sysConfig?.nombreCentro || 'Politécnico Prof. Víctor Pascual Agüero (PPVPA)'}
+                      </h1>
+                      <span className="text-[7.5px] font-bold text-neutral-600 block">
+                        Año Lectivo: {sysConfig?.anoEscolar || '2026-2027'} • Tel: {sysConfig?.telefono || '809-555-0199'}
+                      </span>
+                    </div>
+                  </div>
+                  <img 
+                    src={logoCupulaBase64 || logoCupula} 
+                    alt="Sello Dome" 
+                    className="h-10 w-10 object-contain shrink-0" 
+                    referrerPolicy="no-referrer"
+                  />
                 </div>
-              </div>
-              <div className="text-right shrink-0 flex items-start space-x-3">
-                <div className="text-right">
-                  <span className="inline-block px-3 py-1 bg-neutral-100 text-[#102A43] border border-[#102A43]/10 text-[9px] font-mono font-bold rounded uppercase tracking-wider">
-                    Boletín Oficial
-                  </span>
-                  <p className="text-[10px] text-neutral-500 mt-2 font-mono">
-                    Año Lectivo: {sysConfig?.anoEscolar || '2026-2027'}
-                  </p>
+
+                {/* Student metadata header bar */}
+                <div className="flex flex-wrap items-center justify-between text-[11px] font-bold text-neutral-900 border-b border-neutral-400 pb-1.5 mb-2 px-1">
+                  <div>
+                    <span className="text-neutral-700">Nombre(s) y apellido (s): </span>
+                    <span className="font-black text-sm uppercase px-1 text-[#102A43] border-b border-neutral-800 inline-block min-w-[200px]">{selectedStudent.nombreCompleto}</span>
+                  </div>
+                  <div>
+                    <span className="text-neutral-700">Grado / Curso: </span>
+                    <span className="font-black text-xs uppercase px-1 border-b border-neutral-800 inline-block min-w-[120px] text-center">{getCourseFullName(selectedCourse) || selectedCourse?.nombre || '6to'}</span>
+                  </div>
+                  <div>
+                    <span className="text-neutral-700">Sección: </span>
+                    <span className="font-black text-xs uppercase px-1 border-b border-neutral-800 inline-block min-w-[50px] text-center">{getCourseSectionCode(selectedCourse)}</span>
+                  </div>
                 </div>
-                <img 
-                  src={logoCupula} 
-                  alt="Sello Dome Politécnico" 
-                  className="h-20 w-20 object-contain rounded-xl shrink-0" 
-                  referrerPolicy="no-referrer"
-                />
-              </div>
-            </div>
 
-            {/* Document title */}
-            <div className="my-6 text-center">
-              <h2 className="text-base font-bold text-neutral-800 uppercase tracking-widest">
-                Boletín Académico de Calificaciones
-              </h2>
-              <p className="text-xs text-neutral-500 mt-1">
-                Registro Oficial de Evaluaciones de los Periodos Escolares
-              </p>
-            </div>
+                {/* Main Matrix Table */}
+                <div className="overflow-x-auto w-full">
+                  <table className="w-full border-collapse border border-neutral-400 text-center font-sans text-[8.5px] min-w-[1050px]">
+                    <thead>
+                      {/* Main Header Bar */}
+                      <tr className="bg-[#D45113] text-white text-center font-bold text-[10.5px] uppercase tracking-wider">
+                        <th colSpan={34} className="py-1 border border-neutral-400">
+                          CALIFICACIONES DE RENDIMIENTO
+                        </th>
+                      </tr>
+                      {/* Level 1 Headers */}
+                      <tr className="bg-neutral-100 text-neutral-900 font-bold text-[8px] uppercase border border-neutral-400">
+                        <th rowSpan={2} className="p-1 border border-neutral-400 w-[130px] bg-neutral-200/90 align-middle text-[8.5px]">
+                          ÁREAS CURRICULARES
+                        </th>
+                        <th colSpan={4} className="p-1 border border-neutral-400 leading-tight">
+                          • Comunicativa
+                        </th>
+                        <th colSpan={4} className="p-1 border border-neutral-400 leading-tight">
+                          • Pensamiento Lógico, Creativo y Crítico<br/>• Resolución de Problemas
+                        </th>
+                        <th colSpan={4} className="p-1 border border-neutral-400 leading-tight">
+                          • Científica y Tecnológica<br/>• Ambiental y de la Salud
+                        </th>
+                        <th colSpan={4} className="p-1 border border-neutral-400 leading-tight">
+                          • Ética y Ciudadana<br/>• Desarrollo Personal y Espiritual
+                        </th>
+                        <th colSpan={4} className="p-1 border border-neutral-400 leading-tight bg-amber-100/70">
+                          PROMEDIO GRUPO DE COMPETENCIAS ESPECÍFICAS
+                        </th>
+                        <th rowSpan={2} className="p-0.5 border border-neutral-400 text-[7px] leading-tight w-[36px] bg-amber-200/60 align-middle">
+                          CALIFICACIÓN FINAL DEL ÁREA
+                        </th>
+                        <th colSpan={4} className="p-1 border border-neutral-400 leading-tight">
+                          CALIFICACIÓN COMPLETIVA
+                        </th>
+                        <th colSpan={4} className="p-1 border border-neutral-400 leading-tight">
+                          CALIFICACIÓN EXTRAORDINARIA
+                        </th>
+                        <th colSpan={2} className="p-1 border border-neutral-400 leading-tight">
+                          EVALUACIÓN ESPECIAL
+                        </th>
+                        <th colSpan={2} className="p-1 border border-neutral-400 leading-tight">
+                          SITUACIÓN FINAL EN LA ASIGNATURA
+                        </th>
+                      </tr>
+                      {/* Level 2 Sub-headers */}
+                      <tr className="bg-neutral-100 text-neutral-800 font-bold text-[7.5px] border border-neutral-400">
+                        {/* Comunicativa */}
+                        <th className="p-0.5 border border-neutral-400 w-[18px]">P1</th>
+                        <th className="p-0.5 border border-neutral-400 w-[18px]">P2</th>
+                        <th className="p-0.5 border border-neutral-400 w-[18px]">P3</th>
+                        <th className="p-0.5 border border-neutral-400 w-[18px]">P4</th>
+                        {/* Pensamiento Lógico */}
+                        <th className="p-0.5 border border-neutral-400 w-[18px]">P1</th>
+                        <th className="p-0.5 border border-neutral-400 w-[18px]">P2</th>
+                        <th className="p-0.5 border border-neutral-400 w-[18px]">P3</th>
+                        <th className="p-0.5 border border-neutral-400 w-[18px]">P4</th>
+                        {/* Científica */}
+                        <th className="p-0.5 border border-neutral-400 w-[18px]">P1</th>
+                        <th className="p-0.5 border border-neutral-400 w-[18px]">P2</th>
+                        <th className="p-0.5 border border-neutral-400 w-[18px]">P3</th>
+                        <th className="p-0.5 border border-neutral-400 w-[18px]">P4</th>
+                        {/* Ética */}
+                        <th className="p-0.5 border border-neutral-400 w-[18px]">P1</th>
+                        <th className="p-0.5 border border-neutral-400 w-[18px]">P2</th>
+                        <th className="p-0.5 border border-neutral-400 w-[18px]">P3</th>
+                        <th className="p-0.5 border border-neutral-400 w-[18px]">P4</th>
+                        {/* PCs */}
+                        <th className="p-0.5 border border-neutral-400 w-[20px] bg-amber-100/70 font-black">PC1</th>
+                        <th className="p-0.5 border border-neutral-400 w-[20px] bg-amber-100/70 font-black">PC2</th>
+                        <th className="p-0.5 border border-neutral-400 w-[20px] bg-amber-100/70 font-black">PC3</th>
+                        <th className="p-0.5 border border-neutral-400 w-[20px] bg-amber-100/70 font-black">PC4</th>
+                        {/* Completiva */}
+                        <th className="p-0.5 border border-neutral-400 w-[22px]">50% C. F.</th>
+                        <th className="p-0.5 border border-neutral-400 w-[22px]">C.E.C.</th>
+                        <th className="p-0.5 border border-neutral-400 w-[22px]">50% C.E.C.</th>
+                        <th className="p-0.5 border border-neutral-400 w-[22px]">C.C.F.</th>
+                        {/* Extraordinaria */}
+                        <th className="p-0.5 border border-neutral-400 w-[22px]">30% C.F.</th>
+                        <th className="p-0.5 border border-neutral-400 w-[22px]">C.E. EX</th>
+                        <th className="p-0.5 border border-neutral-400 w-[22px]">70% C.E. EX</th>
+                        <th className="p-0.5 border border-neutral-400 w-[22px]">C.EX.F.</th>
+                        {/* Especial */}
+                        <th className="p-0.5 border border-neutral-400 w-[20px]">C.F.</th>
+                        <th className="p-0.5 border border-neutral-400 w-[20px]">C.E.</th>
+                        {/* Situación */}
+                        <th className="p-0.5 border border-neutral-400 w-[18px]">A</th>
+                        <th className="p-0.5 border border-neutral-400 w-[18px]">R</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {officialAcademicNames.map((officialName) => {
+                        const grd = grades.find(g => 
+                          g.estudianteId === selectedStudent.id && 
+                          isSubjectNameMatch(g.materiaNombre, officialName)
+                        );
 
-            {/* Student metadata table */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 bg-neutral-50 border border-neutral-200 rounded-xl p-4 text-xs text-neutral-700 mb-6">
-              <div>
-                <span className="block font-bold text-[10px] text-neutral-400 uppercase tracking-wider">Estudiante</span>
-                <span className="font-bold text-neutral-900 block mt-0.5">{selectedStudent.nombreCompleto}</span>
-              </div>
-              <div>
-                <span className="block font-bold text-[10px] text-neutral-400 uppercase tracking-wider">Matrícula / ID</span>
-                <span className="font-mono text-neutral-900 block mt-0.5">{selectedStudent.matricula || 'N/A'}</span>
-              </div>
-              <div>
-                <span className="block font-bold text-[10px] text-neutral-400 uppercase tracking-wider">Curso / Grado</span>
-                <span className="font-semibold text-neutral-900 block mt-0.5">{selectedCourse?.nombre || '6to Secundaria'}</span>
-              </div>
-              <div>
-                <span className="block font-bold text-[10px] text-neutral-400 uppercase tracking-wider">Tutor Registrado</span>
-                <span className="font-semibold text-neutral-900 block mt-0.5">{selectedStudent.tutor || 'No asignado'}</span>
-              </div>
-            </div>
+                        const val = (v?: number) => (v && v > 0 ? v : '');
 
-            {/* Table of Grades */}
-            <div className="space-y-4 overflow-x-auto" style={{ scrollbarWidth: 'thin' }}>
-              <table className="w-full text-[11px] text-left border-collapse border border-neutral-350 min-w-[700px]">
-                <thead>
-                  <tr className="bg-neutral-100 border-b border-neutral-350">
-                    <th className="p-2.5 font-bold text-neutral-800 border-r border-neutral-350 w-[24%]">Asignatura / Área</th>
-                    <th className="p-2.5 font-bold text-neutral-800 border-r border-neutral-350 w-[36%]">Competencia Fundamental (Área)</th>
-                    <th className="p-2.5 text-center font-bold text-neutral-800 border-r border-neutral-350 w-[6%]">P1</th>
-                    <th className="p-2.5 text-center font-bold text-neutral-800 border-r border-neutral-350 w-[6%]">P2</th>
-                    <th className="p-2.5 text-center font-bold text-neutral-800 border-r border-neutral-350 w-[6%]">P3</th>
-                    <th className="p-2.5 text-center font-bold text-neutral-800 border-r border-neutral-350 w-[6%]">P4</th>
-                    <th className="p-2.5 text-center font-bold text-neutral-800 border-r border-neutral-350 w-[8%]">Prom. Comp.</th>
-                    <th className="p-2.5 text-center font-bold text-neutral-800 w-[14%]">Calificación Final Área</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {/* Map subjects or grades */}
-                  {subjects.filter(s => s.cursoId === (selectedCourseId || selectedStudent.cursoId)).map((sub) => {
-                    const grd = grades.find(g => 
-                      g.estudianteId === selectedStudent.id && 
-                      (g.materiaId === sub.id || isSubjectNameMatch(g.materiaNombre, sub.nombre))
-                    ) || {
-                      comp1_p1: 0, comp1_p2: 0, comp1_p3: 0, comp1_p4: 0, pc1: 0,
-                      comp2_p1: 0, comp2_p2: 0, comp2_p3: 0, comp2_p4: 0, pc2: 0,
-                      comp3_p1: 0, comp3_p2: 0, comp3_p3: 0, comp3_p4: 0, pc3: 0,
-                      comp4_p1: 0, comp4_p2: 0, comp4_p3: 0, comp4_p4: 0, pc4: 0,
-                      promedio: 0, estado: 'Pendiente'
-                    };
+                        // Comp 1: Comunicativa
+                        const c1_p1 = grd?.comp1_p1 || (grd?.p1 && !grd?.comp2_p1 ? grd.p1 : 0);
+                        const c1_p2 = grd?.comp1_p2 || (grd?.p2 && !grd?.comp2_p2 ? grd.p2 : 0);
+                        const c1_p3 = grd?.comp1_p3 || (grd?.p3 && !grd?.comp2_p3 ? grd.p3 : 0);
+                        const c1_p4 = grd?.comp1_p4 || (grd?.p4 && !grd?.comp2_p4 ? grd.p4 : 0);
 
-                    const displayVal = (v: number) => (v > 0 ? v : '-');
+                        // Comp 2: Pensamiento Lógico
+                        const c2_p1 = grd?.comp2_p1 || 0;
+                        const c2_p2 = grd?.comp2_p2 || 0;
+                        const c2_p3 = grd?.comp2_p3 || 0;
+                        const c2_p4 = grd?.comp2_p4 || 0;
 
-                    const compRows = [
-                      { id: 1, name: 'Competencia Comunicativa', p1: grd.comp1_p1, p2: grd.comp1_p2, p3: grd.comp1_p3, p4: grd.comp1_p4, pc: grd.pc1 },
-                      { id: 2, name: 'Pensamiento Lógico, Crítico y Creativo / Resolución de Problemas', p1: grd.comp2_p1, p2: grd.comp2_p2, p3: grd.comp2_p3, p4: grd.comp2_p4, pc: grd.pc2 },
-                      { id: 3, name: 'Científica y Tecnológica / Ambiental y de la Salud', p1: grd.comp3_p1, p2: grd.comp3_p2, p3: grd.comp3_p3, p4: grd.comp3_p4, pc: grd.pc3 },
-                      { id: 4, name: 'Ética y Ciudadana / Desarrollo Personal y Espiritual', p1: grd.comp4_p1, p2: grd.comp4_p2, p3: grd.comp4_p3, p4: grd.comp4_p4, pc: grd.pc4 },
-                    ];
+                        // Comp 3: Científica
+                        const c3_p1 = grd?.comp3_p1 || 0;
+                        const c3_p2 = grd?.comp3_p2 || 0;
+                        const c3_p3 = grd?.comp3_p3 || 0;
+                        const c3_p4 = grd?.comp3_p4 || 0;
 
-                    return compRows.map((comp, cIdx) => {
-                      return (
-                        <tr key={`${sub.id}-${comp.id}`} className="border-b border-neutral-350 hover:bg-neutral-50/30">
-                          {cIdx === 0 && (
-                            <td rowSpan={4} className="p-2.5 font-bold text-neutral-900 border-r border-neutral-350 align-middle bg-neutral-50/20 text-xs">
-                              {sub.nombre}
+                        // Comp 4: Ética
+                        const c4_p1 = grd?.comp4_p1 || 0;
+                        const c4_p2 = grd?.comp4_p2 || 0;
+                        const c4_p3 = grd?.comp4_p3 || 0;
+                        const c4_p4 = grd?.comp4_p4 || 0;
+
+                        // Calculate PCs
+                        const calcPc = (nums: number[]) => {
+                          const arr = nums.filter(n => n > 0);
+                          return arr.length > 0 ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : 0;
+                        };
+
+                        const pc1 = grd?.pc1 || calcPc([c1_p1, c2_p1, c3_p1, c4_p1]);
+                        const pc2 = grd?.pc2 || calcPc([c1_p2, c2_p2, c3_p2, c4_p2]);
+                        const pc3 = grd?.pc3 || calcPc([c1_p3, c2_p3, c3_p3, c4_p3]);
+                        const pc4 = grd?.pc4 || calcPc([c1_p4, c2_p4, c3_p4, c4_p4]);
+
+                        const finalScore = grd?.promedio || calcPc([pc1, pc2, pc3, pc4]);
+
+                        const comp50 = finalScore > 0 ? Math.round(finalScore * 0.5) : '';
+                        const extra30 = finalScore > 0 ? Math.round(finalScore * 0.3) : '';
+
+                        const isApproved = finalScore >= 70;
+                        const isReproved = finalScore > 0 && finalScore < 70;
+
+                        return (
+                          <tr key={officialName} className="border-b border-neutral-300 hover:bg-neutral-50/50">
+                            <td className="p-1 text-left font-bold text-neutral-900 border border-neutral-400 bg-neutral-50/40 text-[9px]">
+                              {officialName}
                             </td>
-                          )}
-                          <td className="p-2 text-neutral-700 border-r border-neutral-350 text-[10px] leading-relaxed">
-                            {comp.name}
-                          </td>
-                          <td className="p-2 text-center border-r border-neutral-350 font-mono text-[10.5px]">{displayVal(comp.p1)}</td>
-                          <td className="p-2 text-center border-r border-neutral-350 font-mono text-[10.5px]">{displayVal(comp.p2)}</td>
-                          <td className="p-2 text-center border-r border-neutral-350 font-mono text-[10.5px]">{displayVal(comp.p3)}</td>
-                          <td className="p-2 text-center border-r border-neutral-350 font-mono text-[10.5px]">{displayVal(comp.p4)}</td>
-                          <td className="p-2 text-center border-r border-neutral-350 font-bold font-mono text-[10.5px] bg-neutral-50/30 text-neutral-850">{displayVal(comp.pc)}</td>
-                          {cIdx === 0 && (
-                            <td rowSpan={4} className="p-2.5 text-center border-neutral-350 font-black text-[11px] font-mono text-[#102A43] bg-[#102A43]/5 align-middle">
-                              {grd.promedio > 0 ? (
-                                <div className="space-y-1">
-                                  <div className="text-xs font-black">{grd.promedio} pts</div>
-                                  <div className={`text-[8.5px] font-extrabold uppercase ${grd.promedio >= 70 ? 'text-emerald-700' : 'text-red-600'}`}>
-                                    {grd.promedio >= 70 ? 'Aprobado' : 'Reprobado'}
-                                  </div>
-                                </div>
-                              ) : (
-                                <span className="text-neutral-450 font-normal italic">Pendiente</span>
-                              )}
+                            {/* Comunicativa */}
+                            <td className="p-0.5 border border-neutral-400 font-mono">{val(c1_p1)}</td>
+                            <td className="p-0.5 border border-neutral-400 font-mono">{val(c1_p2)}</td>
+                            <td className="p-0.5 border border-neutral-400 font-mono">{val(c1_p3)}</td>
+                            <td className="p-0.5 border border-neutral-400 font-mono">{val(c1_p4)}</td>
+                            {/* Pensamiento Lógico */}
+                            <td className="p-0.5 border border-neutral-400 font-mono">{val(c2_p1)}</td>
+                            <td className="p-0.5 border border-neutral-400 font-mono">{val(c2_p2)}</td>
+                            <td className="p-0.5 border border-neutral-400 font-mono">{val(c2_p3)}</td>
+                            <td className="p-0.5 border border-neutral-400 font-mono">{val(c2_p4)}</td>
+                            {/* Científica */}
+                            <td className="p-0.5 border border-neutral-400 font-mono">{val(c3_p1)}</td>
+                            <td className="p-0.5 border border-neutral-400 font-mono">{val(c3_p2)}</td>
+                            <td className="p-0.5 border border-neutral-400 font-mono">{val(c3_p3)}</td>
+                            <td className="p-0.5 border border-neutral-400 font-mono">{val(c3_p4)}</td>
+                            {/* Ética */}
+                            <td className="p-0.5 border border-neutral-400 font-mono">{val(c4_p1)}</td>
+                            <td className="p-0.5 border border-neutral-400 font-mono">{val(c4_p2)}</td>
+                            <td className="p-0.5 border border-neutral-400 font-mono">{val(c4_p3)}</td>
+                            <td className="p-0.5 border border-neutral-400 font-mono">{val(c4_p4)}</td>
+                            {/* Promedios PCs */}
+                            <td className="p-0.5 border border-neutral-400 font-mono font-bold bg-amber-50">{val(pc1)}</td>
+                            <td className="p-0.5 border border-neutral-400 font-mono font-bold bg-amber-50">{val(pc2)}</td>
+                            <td className="p-0.5 border border-neutral-400 font-mono font-bold bg-amber-50">{val(pc3)}</td>
+                            <td className="p-0.5 border border-neutral-400 font-mono font-bold bg-amber-50">{val(pc4)}</td>
+                            {/* Calificación Final */}
+                            <td className="p-0.5 border border-neutral-400 font-mono font-black bg-amber-100 text-[9.5px] text-[#102A43]">
+                              {val(finalScore)}
                             </td>
-                          )}
-                        </tr>
-                      );
-                    });
-                  })}
-                </tbody>
-              </table>
+                            {/* Completiva */}
+                            <td className="p-0.5 border border-neutral-400 font-mono text-neutral-500">{comp50}</td>
+                            <td className="p-0.5 border border-neutral-400 font-mono"></td>
+                            <td className="p-0.5 border border-neutral-400 font-mono"></td>
+                            <td className="p-0.5 border border-neutral-400 font-mono"></td>
+                            {/* Extraordinaria */}
+                            <td className="p-0.5 border border-neutral-400 font-mono text-neutral-500">{extra30}</td>
+                            <td className="p-0.5 border border-neutral-400 font-mono"></td>
+                            <td className="p-0.5 border border-neutral-400 font-mono"></td>
+                            <td className="p-0.5 border border-neutral-400 font-mono"></td>
+                            {/* Especial */}
+                            <td className="p-0.5 border border-neutral-400 font-mono"></td>
+                            <td className="p-0.5 border border-neutral-400 font-mono"></td>
+                            {/* Situación Final */}
+                            <td className="p-0.5 border border-neutral-400 font-bold text-emerald-700">{isApproved ? '✓' : ''}</td>
+                            <td className="p-0.5 border border-neutral-400 font-bold text-red-600">{isReproved ? '✓' : ''}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
 
-              {/* Ministry of Education Additional Sections (Left empty as they are filled by hand later) */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-6 text-xs text-neutral-700 print:grid-cols-3">
-                <div className="border border-neutral-300 rounded-xl p-3 bg-neutral-50/45">
-                  <span className="block font-bold text-[9px] text-neutral-500 uppercase tracking-wider">Evaluación Completiva</span>
-                  <div className="grid grid-cols-2 gap-2 mt-2">
+                {/* Bottom 3 Blocks */}
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 mt-3 text-[8.5px]">
+                  {/* Block 1: Attendance */}
+                  <div className="md:col-span-3 border border-neutral-400 rounded p-1.5 bg-white flex flex-col justify-between">
                     <div>
-                      <span className="text-[9px] text-neutral-400 block">Calif. (30%)</span>
-                      <div className="h-6 border-b border-dashed border-neutral-400"></div>
+                      <h4 className="font-bold text-[8.5px] text-center border-b border-neutral-400 pb-1 mb-1.5 uppercase bg-amber-100/70 py-0.5 text-neutral-900">
+                        RESUMEN DE ASISTENCIA DEL/LA ESTUDIANTE
+                      </h4>
+                      <table className="w-full text-center border-collapse border border-neutral-400 text-[8px]">
+                        <thead>
+                          <tr className="bg-neutral-100 border-b border-neutral-400 font-bold">
+                            <th className="p-0.5 border border-neutral-400">Períodos</th>
+                            <th className="p-0.5 border border-neutral-400">Asistencia</th>
+                            <th className="p-0.5 border border-neutral-400">Ausencia</th>
+                            <th colSpan={2} className="p-0.5 border border-neutral-400 leading-tight">
+                              % de Anual<br/>Asis. | Aus.
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {['P1', 'P2', 'P3', 'P4'].map((p) => (
+                            <tr key={p} className="border-b border-neutral-300">
+                              <td className="p-0.5 font-bold border border-neutral-400 bg-neutral-50">{p}</td>
+                              <td className="p-0.5 border border-neutral-400 font-mono"></td>
+                              <td className="p-0.5 border border-neutral-400 font-mono"></td>
+                              <td className="p-0.5 border border-neutral-400 font-mono"></td>
+                              <td className="p-0.5 border border-neutral-400 font-mono"></td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
+                  </div>
+
+                  {/* Block 2: Legend */}
+                  <div className="md:col-span-3 border border-neutral-400 rounded p-1.5 bg-white">
+                    <h4 className="font-bold text-[8.5px] border-b border-neutral-400 pb-1 mb-1 uppercase bg-amber-100/70 py-0.5 text-center text-neutral-900">
+                      LEYENDA:
+                    </h4>
+                    <div className="grid grid-cols-1 gap-y-0.5 text-[7.5px] leading-tight text-neutral-800">
+                      <div><strong>(P1)</strong> Período 1</div>
+                      <div><strong>(P2)</strong> Período 2</div>
+                      <div><strong>(P3)</strong> Período 3</div>
+                      <div><strong>(P4)</strong> Período 4</div>
+                      <div><strong>(PC)</strong> Promedio Grupo de Competencias Específicas</div>
+                      <div><strong>(C.F.)</strong> Calificación Final</div>
+                      <div><strong>(C.E.C.)</strong> Calificación Evaluación Completiva</div>
+                      <div><strong>(C.C.F.)</strong> Calificación Completiva Final</div>
+                      <div><strong>(C.E. EX)</strong> Calificación Evaluación Extraordinaria</div>
+                      <div><strong>(C.EX.F.)</strong> Calificación Extraordinaria Final</div>
+                      <div><strong>(C.E.)</strong> Calificación Especial</div>
+                      <div><strong>(A)</strong> Aprobado</div>
+                      <div><strong>(R)</strong> Reprobado</div>
+                    </div>
+                  </div>
+
+                  {/* Block 3: Student Condition OR Technical RAs */}
+                  <div className="md:col-span-6 border border-neutral-400 rounded p-1.5 bg-white flex flex-col justify-between">
                     <div>
-                      <span className="text-[9px] text-neutral-400 block">Puntaje Final</span>
-                      <div className="h-6 border-b border-dashed border-neutral-400"></div>
+                      <div className="flex items-center justify-between border-b border-neutral-400 pb-1 mb-1 bg-amber-100/70 px-2 py-0.5">
+                        <span className="font-bold text-[8.5px] uppercase text-neutral-900">SITUACIÓN DEL/DE LA ESTUDIANTE</span>
+                        <div className="flex items-center gap-4 text-[8px] font-bold">
+                          <label className="flex items-center gap-1">
+                            <span>Promovido/a</span>
+                            <span className="w-3.5 h-3.5 rounded-full border border-neutral-600 inline-flex items-center justify-center text-[8px] font-extrabold">
+                              {isPromoted ? '✓' : ''}
+                            </span>
+                          </label>
+                          <label className="flex items-center gap-1">
+                            <span>Repitente</span>
+                            <span className="w-3.5 h-3.5 rounded-full border border-neutral-600 inline-flex items-center justify-center text-[8px] font-extrabold">
+                              {!isPromoted && overallAverage > 0 ? '✓' : ''}
+                            </span>
+                          </label>
+                        </div>
+                      </div>
+
+                      {isTechnicalCourse ? (
+                        <div className="mt-1 space-y-1">
+                          <div className="flex items-center justify-between border-b border-neutral-300 pb-0.5">
+                            <h5 className="font-bold text-[8.5px] uppercase text-[#D45113]">
+                              MÓDULOS TÉCNICOS - RESULTADOS DE APRENDIZAJE (RA)
+                            </h5>
+                            <span className="text-[7.5px] font-bold bg-amber-100 text-[#5A2D1A] px-1.5 rounded">
+                              Familia: {techFam === 'Comercio y Mercadeo' ? 'Comercio y Mercadeo' : techFam === 'Informatica' ? 'Informática' : (selectedCourse?.salidaOptativa || selectedCourse?.familiaTecnica || 'Académica')}
+                            </span>
+                          </div>
+                          <table className="w-full text-center border-collapse border border-neutral-400 text-[8px]">
+                            <thead>
+                              <tr className="bg-neutral-100 border-b border-neutral-400 font-bold text-[7.5px]">
+                                <th className="p-0.5 text-left border border-neutral-400 w-[38%]">Módulo Técnico</th>
+                                <th className="p-0.5 border border-neutral-400 w-[6%]">RA1</th>
+                                <th className="p-0.5 border border-neutral-400 w-[6%]">RA2</th>
+                                <th className="p-0.5 border border-neutral-400 w-[6%]">RA3</th>
+                                <th className="p-0.5 border border-neutral-400 w-[6%]">RA4</th>
+                                <th className="p-0.5 border border-neutral-400 w-[6%]">RA5</th>
+                                <th className="p-0.5 border border-neutral-400 w-[6%]">RA6</th>
+                                <th className="p-0.5 border border-neutral-400 w-[6%]">RA7</th>
+                                <th className="p-0.5 border border-neutral-400 w-[6%]">RA8</th>
+                                <th className="p-0.5 border border-neutral-400 w-[10%] bg-amber-100/80 font-bold">Calif. Final</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {techSubjs.map((tsub) => {
+                                const tgrd = grades.find(g => 
+                                  g.estudianteId === selectedStudent.id && 
+                                  (g.materiaId === tsub.id || isSubjectNameMatch(g.materiaNombre, tsub.nombre))
+                                );
+
+                                const getRaVal = (code: string) => {
+                                  if (!tgrd) return '';
+                                  if (Array.isArray(tgrd.resultadosAprendizaje)) {
+                                    const found = tgrd.resultadosAprendizaje.find(r => r.codigo === code);
+                                    if (found && found.calificacion > 0) return found.calificacion;
+                                  }
+                                  if (Array.isArray(tgrd.ras)) {
+                                    const found = tgrd.ras.find(r => r.codigo === code);
+                                    if (found && found.calificacion > 0) return found.calificacion;
+                                  }
+                                  const direct = (tgrd as any)[code.toLowerCase()];
+                                  if (direct !== undefined && direct !== null && Number(direct) > 0) return Number(direct);
+                                  return '';
+                                };
+
+                                const tFinal = tgrd?.notaFinalTecnica || tgrd?.promedio || 0;
+
+                                return (
+                                  <tr key={tsub.id} className="border-b border-neutral-300">
+                                    <td className="p-0.5 text-left font-bold border border-neutral-400 truncate max-w-[130px] bg-neutral-50/30 text-[7.5px]">
+                                      {tsub.nombre}
+                                    </td>
+                                    <td className="p-0.5 border border-neutral-400 font-mono">{getRaVal('RA1')}</td>
+                                    <td className="p-0.5 border border-neutral-400 font-mono">{getRaVal('RA2')}</td>
+                                    <td className="p-0.5 border border-neutral-400 font-mono">{getRaVal('RA3')}</td>
+                                    <td className="p-0.5 border border-neutral-400 font-mono">{getRaVal('RA4')}</td>
+                                    <td className="p-0.5 border border-neutral-400 font-mono">{getRaVal('RA5')}</td>
+                                    <td className="p-0.5 border border-neutral-400 font-mono">{getRaVal('RA6')}</td>
+                                    <td className="p-0.5 border border-neutral-400 font-mono">{getRaVal('RA7')}</td>
+                                    <td className="p-0.5 border border-neutral-400 font-mono">{getRaVal('RA8')}</td>
+                                    <td className="p-0.5 border border-neutral-400 font-mono font-bold bg-amber-50 text-[8px] text-[#102A43]">
+                                      {tFinal > 0 ? tFinal : ''}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <div className="mt-1 border border-neutral-300 rounded p-2 h-16 bg-neutral-50/50">
+                          <span className="font-bold text-[8.5px] uppercase block text-neutral-800">
+                            CONDICIÓN FINAL DEL/DE LA ESTUDIANTE:
+                          </span>
+                          <div className="mt-1 text-[8.5px] text-neutral-700 font-medium">
+                            {overallAverage >= 70 ? 'Promovido/a al grado superior.' : overallAverage > 0 ? 'En proceso de evaluación completiva.' : ''}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
 
-                <div className="border border-neutral-300 rounded-xl p-3 bg-neutral-50/45">
-                  <span className="block font-bold text-[9px] text-neutral-500 uppercase tracking-wider">Calificación Extraordinaria</span>
-                  <div className="grid grid-cols-2 gap-2 mt-2">
-                    <div>
-                      <span className="text-[9px] text-neutral-400 block">Examen (70%)</span>
-                      <div className="h-6 border-b border-dashed border-neutral-400"></div>
-                    </div>
-                    <div>
-                      <span className="text-[9px] text-neutral-400 block">Puntaje Final</span>
-                      <div className="h-6 border-b border-dashed border-neutral-400"></div>
-                    </div>
+                {/* Signatures at bottom */}
+                <div className="flex justify-between items-end mt-8 px-12 text-[8.5px] font-bold text-neutral-800">
+                  <div className="text-center">
+                    <div className="border-t border-neutral-700 w-52 mb-1"></div>
+                    <span>Maestro(a) encargado(a) del grado</span>
+                  </div>
+                  <div className="text-center">
+                    <div className="border-t border-neutral-700 w-52 mb-1"></div>
+                    <span>Director(a) del Centro Educativo</span>
                   </div>
                 </div>
 
-                <div className="border border-neutral-300 rounded-xl p-3 bg-neutral-50/45 font-sans">
-                  <span className="block font-bold text-[9px] text-neutral-500 uppercase tracking-wider">Evaluación Especial / Situación Final</span>
-                  <div className="grid grid-cols-2 gap-2 mt-2">
-                    <div>
-                      <span className="text-[9px] text-neutral-400 block">Eval. Especial</span>
-                      <div className="h-6 border-b border-dashed border-neutral-400"></div>
-                    </div>
-                    <div>
-                      <span className="text-[9px] text-neutral-400 block">Situación Final</span>
-                      <div className="h-6 border-b border-dashed border-neutral-400 font-extrabold text-[#102A43]"></div>
-                    </div>
-                  </div>
-                </div>
               </div>
-
-              {/* General Summary row */}
-              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-neutral-50 border border-neutral-200 p-4 rounded-xl text-xs">
-                <div className="space-y-1">
-                  <span className="block font-bold text-neutral-800">Nota de Auditoría de Carga Académica por Competencias:</span>
-                  <p className="text-[10px] text-neutral-500 leading-normal">
-                    Este boletín oficial registra el rendimiento de las competencias fundamentales del estudiante por periodo escolar (P1, P2, P3 y P4). El promedio final de cada competencia se obtiene del promedio simple de sus periodos calificados.
-                  </p>
-                </div>
-                <div className="shrink-0 text-left sm:text-right font-display p-3 bg-[#102A43]/5 border border-[#102A43]/10 rounded-xl">
-                  <span className="text-[10px] text-neutral-500 font-bold uppercase tracking-wider block">PROMEDIO ACADÉMICO GLOBAL</span>
-                  <span className="text-lg font-black text-[#102A43] block mt-0.5">
-                    {getStudentGeneralAverage(selectedStudent.id) > 0 ? `${getStudentGeneralAverage(selectedStudent.id)} pts` : 'Por Evaluar'}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Official signature lines */}
-            <table className="w-full mt-16 border-none">
-              <tbody>
-                <tr className="border-none">
-                  <td className="w-1/2 text-center border-none py-10 px-6 text-xs text-neutral-600 font-light">
-                    <div className="border-t border-neutral-400 w-48 mx-auto mb-2"></div>
-                    <strong>Docente Titular / Guía</strong>
-                    <p className="text-[9px] text-neutral-400 mt-1">Politécnico Prof. Víctor Pascual Agüero (PPVPA)</p>
-                  </td>
-                  <td className="w-1/2 text-center border-none py-10 px-6 text-xs text-neutral-600 font-light">
-                    <div className="border-t border-neutral-400 w-48 mx-auto mb-2"></div>
-                    <strong>Sello y Firma de Dirección</strong>
-                    <p className="text-[9px] text-neutral-400 mt-1">Oficina de Registro Escolar</p>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-
-            {/* Document timestamp */}
-            <div className="border-t border-neutral-100 mt-10 pt-4 flex justify-between items-center text-[9px] text-neutral-400 font-mono">
-              <span>Documento de Control Interno del Centro Educativo</span>
-              <span>Generado el: {new Date().toLocaleDateString('es-DO')}</span>
-            </div>
-
-          </div>
+            );
+          })()}
         </div>
       )}
 

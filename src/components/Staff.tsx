@@ -37,8 +37,17 @@ export default function Staff() {
         }
         
         // Fallback to fetching system users of specific roles
-        fetch('/api/users')
-          .then(res => res.json())
+        fetch('/api/users?staff=true')
+          .then(res => {
+            if (!res.ok) {
+              throw new Error(`HTTP error! status: ${res.ok}`);
+            }
+            const contentType = res.headers.get("content-type");
+            if (!contentType || !contentType.includes("application/json")) {
+              throw new TypeError("Did not receive JSON from users endpoint!");
+            }
+            return res.json();
+          })
           .then(usersData => {
             const staffList = usersData.filter((u: UserType) => u.role === 'admin' || u.role === 'director' || u.role === 'docente');
             setManagement(staffList);
@@ -76,10 +85,10 @@ export default function Staff() {
   };
 
   return (
-    <section id="gestion" className="py-28 bg-gradient-to-b from-white via-neutral-50 to-neutral-100 text-neutral-900 scroll-mt-10 overflow-hidden relative">
+    <section id="gestion" className="py-28 bg-neutral-50 dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 scroll-mt-10 overflow-hidden relative transition-colors duration-500">
       {/* Abstract high-end branding vectors behind staff */}
-      <div className="absolute top-0 right-0 w-80 h-80 bg-blue-100/30 rounded-full blur-3xl pointer-events-none -z-0" />
-      <div className="absolute bottom-0 left-0 w-96 h-96 bg-amber-100/20 rounded-full blur-3xl pointer-events-none -z-0" />
+      <div className="absolute top-0 right-0 w-80 h-80 bg-[#102A43]/5 dark:bg-white/5 rounded-full blur-3xl pointer-events-none -z-0" />
+      <div className="absolute bottom-0 left-0 w-96 h-96 bg-amber-500/5 dark:bg-amber-500/5 rounded-full blur-3xl pointer-events-none -z-0" />
       
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
         
@@ -90,10 +99,10 @@ export default function Staff() {
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, margin: "-100px" }}
             transition={{ duration: 0.5 }}
-            className="inline-flex items-center space-x-2 bg-[#102A43]/5 border border-[#102A43]/10 px-4 py-2 rounded-full mb-4"
+            className="inline-flex items-center space-x-2 bg-neutral-100 dark:bg-neutral-800 px-4 py-2 rounded-full mb-4"
           >
-            <Sparkles className="h-3.5 w-3.5 text-[#102A43]" />
-            <span className="text-[#102A43] font-bold text-[10px] uppercase tracking-widest font-sans">
+            <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+            <span className="text-[#102A43] dark:text-neutral-300 font-bold text-xs uppercase tracking-widest font-sans">
               {header.title}
             </span>
           </motion.div>
@@ -103,17 +112,18 @@ export default function Staff() {
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, margin: "-100px" }}
             transition={{ duration: 0.6 }}
-            className="font-display text-4xl sm:text-5xl font-black mt-2 tracking-tight text-neutral-900 leading-tight"
+            className="font-display text-3xl sm:text-4xl lg:text-5xl font-extrabold mt-6 tracking-tight text-neutral-950 dark:text-white leading-tight"
           >
             {header.subtitle}
           </motion.h2>
+          <div className="w-12 h-1 bg-amber-400 mx-auto mt-6 rounded-full" />
           
           <motion.p 
             initial={{ opacity: 0, y: 15 }}
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, margin: "-100px" }}
             transition={{ duration: 0.6, delay: 0.15 }}
-            className="mt-5 text-neutral-600 text-base leading-relaxed font-light"
+            className="mt-6 text-neutral-600 dark:text-neutral-400 text-sm lg:text-base leading-relaxed font-light"
           >
             {header.description}
           </motion.p>
@@ -121,7 +131,7 @@ export default function Staff() {
 
         {loading ? (
           <div className="flex flex-col items-center justify-center py-12 space-y-3">
-            <div className="animate-spin h-8 w-8 border-3 border-[#102A43] border-t-transparent rounded-full" />
+            <div className="animate-spin h-8 w-8 border-3 border-amber-500 border-t-transparent rounded-full" />
             <span className="text-xs text-neutral-400 font-mono">Cargando personal académico...</span>
           </div>
         ) : (
@@ -137,27 +147,27 @@ export default function Staff() {
               <motion.div 
                 key={staff.id} 
                 variants={cardVariants}
-                whileHover={{ y: -8, transition: { duration: 0.3 } }}
-                className="bg-white/80 backdrop-blur-xl border border-white hover:border-[#102A43]/20 rounded-3xl p-8 shadow-xl shadow-neutral-100/80 hover:shadow-2xl hover:shadow-blue-900/5 transition-all duration-500 flex flex-col justify-between relative overflow-hidden group"
+                whileHover={{ y: -8, transition: { duration: 0.2 } }}
+                className="bg-white dark:bg-neutral-900 border border-neutral-200/50 dark:border-neutral-800/80 hover:border-amber-400/40 dark:hover:border-amber-400/40 rounded-3xl p-8 shadow-sm hover:shadow-lg transition-all duration-500 flex flex-col justify-between relative overflow-hidden group"
               >
                 {/* Visual subtle card glow */}
                 <div className="absolute top-0 right-0 w-28 h-28 bg-gradient-to-br from-[#102A43]/5 to-transparent rounded-bl-full pointer-events-none group-hover:from-[#102A43]/10 transition-colors duration-500" />
                 
                 <div className="relative z-10">
-                  <div className="flex items-center space-x-5 mb-6 pb-6 border-b border-neutral-100">
+                  <div className="flex items-center space-x-5 mb-6 pb-6 border-b border-neutral-100 dark:border-neutral-800">
                     
                     {/* Exquisite image border with hover glow */}
                     <div className="relative shrink-0">
                       <div className="absolute inset-0 bg-gradient-to-tr from-[#102A43] to-amber-400 rounded-full blur-xs opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-                      <div className="relative p-0.5 bg-gradient-to-tr from-neutral-200 to-neutral-300 group-hover:from-[#102A43] group-hover:to-amber-400 rounded-full transition-all duration-500">
+                      <div className="relative p-0.5 bg-gradient-to-tr from-neutral-200 to-neutral-300 group-hover:from-amber-400 group-hover:to-[#102A43] rounded-full transition-all duration-500">
                         <img 
                           src={staff.fotografia || "https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=150&auto=format&fit=crop&q=80"} 
                           alt={staff.nombreCompleto} 
-                          className="w-16 h-16 rounded-full object-cover border-2 border-white bg-white shadow-inner"
+                          className="w-16 h-16 rounded-full object-cover border-2 border-white dark:border-neutral-900 bg-white dark:bg-neutral-900 shadow-inner"
                           referrerPolicy="no-referrer"
                         />
                       </div>
-                      <div className="absolute -bottom-1 -right-1 bg-white border border-neutral-100 rounded-full p-1.5 shadow-sm">
+                      <div className="absolute -bottom-1 -right-1 bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-850 rounded-full p-1.5 shadow-sm">
                         {staff.role === 'admin' ? (
                           <Award className="h-3 w-3 text-amber-500" />
                         ) : staff.role === 'director' ? (
@@ -169,7 +179,7 @@ export default function Staff() {
                     </div>
 
                     <div>
-                      <h3 className="font-display font-extrabold text-lg text-neutral-800 leading-tight group-hover:text-[#102A43] transition-colors duration-300">
+                      <h3 className="font-display font-bold text-lg text-neutral-850 dark:text-white leading-tight group-hover:text-amber-500 dark:group-hover:text-amber-400 transition-colors duration-300">
                         {staff.nombreCompleto}
                       </h3>
                       
@@ -178,14 +188,14 @@ export default function Staff() {
                           staff.role === 'director' 
                             ? 'bg-[#102A43] text-white' 
                             : staff.role === 'admin' 
-                            ? 'bg-amber-100 text-amber-900 border border-amber-200/40' 
-                            : 'bg-blue-50 text-blue-900 border border-blue-100'
+                            ? 'bg-amber-100 dark:bg-amber-500/10 text-amber-900 dark:text-amber-400 border border-amber-200/40' 
+                            : 'bg-blue-50 dark:bg-blue-500/10 text-blue-900 dark:text-blue-400 border border-blue-100/40'
                         }`}>
                           {staff.role === 'admin' ? 'Administrador' : staff.role === 'director' ? 'Director' : (staff.role === 'docente' ? 'Docente' : staff.role)}
                         </span>
                         
                         {staff.especialidad && (
-                          <span className="text-[10px] text-neutral-500 bg-neutral-100/80 px-2 py-0.5 rounded-md font-medium border border-neutral-200/40">
+                          <span className="text-[10px] text-neutral-500 dark:text-neutral-400 bg-neutral-100/80 dark:bg-neutral-800 px-2 py-0.5 rounded-md font-medium border border-neutral-200/40 dark:border-neutral-700">
                             {staff.especialidad}
                           </span>
                         )}
@@ -193,25 +203,25 @@ export default function Staff() {
                     </div>
                   </div>
 
-                  <p className="text-sm text-neutral-600 leading-relaxed font-light mb-6 line-clamp-4 group-hover:text-neutral-700 transition-colors">
+                  <p className="text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed font-light mb-6 line-clamp-4 group-hover:text-neutral-600 dark:group-hover:text-neutral-300 transition-colors">
                     {staff.biografia || "Miembro de la gestión institucional enfocado en la excelencia formativa, el desarrollo de proyectos y el cumplimiento de las normativas cívicas."}
                   </p>
                 </div>
 
                 {/* Card footer details */}
-                <div className="border-t border-neutral-100 pt-5 flex items-center justify-between text-xs text-neutral-400 relative z-10">
+                <div className="border-t border-neutral-100 dark:border-neutral-800/80 pt-5 flex items-center justify-between text-xs text-neutral-400 relative z-10">
                   <div className="flex items-center space-x-2 group/email">
-                    <div className="p-1.5 bg-neutral-50 rounded-lg group-hover:bg-[#102A43]/5 transition-colors">
-                      <Mail className="h-3.5 w-3.5 text-neutral-400 group-hover:text-[#102A43] transition-colors" />
+                    <div className="p-1.5 bg-neutral-50 dark:bg-neutral-800 rounded-lg group-hover:bg-[#102A43]/5 dark:group-hover:bg-white/5 transition-colors">
+                      <Mail className="h-3.5 w-3.5 text-neutral-400 dark:text-neutral-500 group-hover:text-[#102A43] dark:group-hover:text-amber-400 transition-colors" />
                     </div>
-                    <span className="font-mono text-[11px] tracking-tight text-neutral-500 group-hover/email:text-neutral-800 transition-colors break-all">
+                    <span className="font-mono text-[10px] tracking-tight text-neutral-500 dark:text-neutral-400 group-hover/email:text-neutral-800 dark:group-hover/email:text-white transition-colors break-all">
                       {staff.correo}
                     </span>
                   </div>
                   
                   <div className="flex items-center space-x-1 shrink-0">
-                    <Shield className="h-3.5 w-3.5 text-[#102A43]/40" />
-                    <span className="text-[10px] font-bold text-neutral-400">Oficial</span>
+                    <Shield className="h-3.5 w-3.5 text-[#102A43]/40 dark:text-amber-400/40" />
+                    <span className="text-[10px] font-bold text-neutral-450 dark:text-neutral-500">Oficial</span>
                   </div>
                 </div>
 

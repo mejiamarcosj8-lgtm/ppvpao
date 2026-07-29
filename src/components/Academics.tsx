@@ -94,7 +94,7 @@ export default function Academics() {
       title: 'Secundaria Académica (1ro a 3ro de Secundaria)',
       subtitle: 'Formación de competencias fundamentales y pensamiento crítico',
       desc: 'Corresponde al ciclo básico formativo obligatorio, donde nos enfocamos en consolidar el razonamiento lógico-matemático, la comprensión lectora avanzada, el método científico experimental y la formación cívica ciudadana. Sentamos las bases académicas idóneas para que el estudiante elija con madurez su posterior especialización técnico-profesional.',
-      schedule: 'Lunes a Viernes — 07:30 AM a 02:15 PM',
+      schedule: 'Lunes a Viernes — 07:00 AM a 03:30 PM',
       focus: [
         'Matemáticas Avanzadas e Introducción al Álgebra',
         'Lengua Española, Redacción y Literatura',
@@ -108,7 +108,7 @@ export default function Academics() {
       title: 'Secundaria Técnica y Profesional (4to a 6to de Secundaria)',
       subtitle: 'Inserción laboral competitiva y excelencia de nivel superior',
       desc: 'Ofrecemos títulos técnico-profesionales acreditados por el Ministerio de Educación. El estudiante adquiere competencias tecnológicas y comerciales de vanguardia indispensables en el mercado laboral productivo, facilitando su inserción laboral inmediata o el paso exitoso a carreras universitarias de alta demanda.',
-      schedule: 'Lunes a Viernes — 07:30 AM a 02:15 PM',
+      schedule: 'Lunes a Viernes — 07:00 AM a 03:30 PM',
       focus: [
         'Título de Técnico Bachiller en Informática',
         'Título de Técnico Bachiller en Comercio y Mercadeo',
@@ -123,70 +123,73 @@ export default function Academics() {
   const current = content[activeTab];
 
   return (
-    <section id="oferta-academica" className="py-24 bg-white text-neutral-900 scroll-mt-10">
+    <section id="oferta-academica" className="py-28 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 scroll-mt-10 transition-colors duration-500">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         
         {/* Header */}
         <div className="text-center max-w-3xl mx-auto mb-16">
-          <span className="text-[#102A43] font-bold text-xs uppercase tracking-widest bg-[#102A43]/5 px-3 py-1.5 rounded-full inline-block">
+          <span className="text-[#102A43] dark:text-neutral-300 font-bold text-xs uppercase tracking-widest bg-neutral-100 dark:bg-neutral-800 px-4 py-2 rounded-full inline-block">
             Oferta Académica
           </span>
-          <h2 id="oferta-academica-titulo" className="font-display text-3xl sm:text-4xl font-bold mt-4 tracking-tight text-[#102A43]">
+          <h2 id="oferta-academica-titulo" className="font-display text-3xl sm:text-4xl lg:text-5xl font-extrabold mt-6 tracking-tight text-[#102A43] dark:text-white leading-tight">
             Niveles Educativos de Alto Estándar
           </h2>
-          <p className="mt-4 text-neutral-600 leading-relaxed font-light">
+          <div className="w-12 h-1 bg-amber-400 mx-auto mt-6 rounded-full" />
+          <p className="mt-6 text-neutral-600 dark:text-neutral-400 text-sm lg:text-base leading-relaxed font-light">
             Nuestros planes de estudio cumplen rigurosamente con el Currículo del Ministerio de Educación de la República Dominicana, robustecidos con cátedras adicionales de tecnología avanzada y especialización comercial de vanguardia.
           </p>
         </div>
 
-        {/* Tab Selection */}
-        <div className="flex justify-center border-b border-neutral-100 max-w-2xl mx-auto mb-12">
-          {(['academica', 'tecnica'] as const).map((tab) => (
-            <button
-              id={`tab-academic-${tab}`}
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              className={`flex-1 py-4 text-center font-display text-xs sm:text-sm font-bold uppercase tracking-wider transition-all border-b-2 ${
-                activeTab === tab
-                  ? 'border-[#102A43] text-[#102A43]'
-                  : 'border-transparent text-neutral-400 hover:text-neutral-600'
-              }`}
-            >
-              Secundaria {tab === 'academica' ? 'Académica' : 'Técnica'}
-            </button>
-          ))}
+        {/* Tab Selection (Capsule Design) */}
+        <div className="flex justify-center mb-16">
+          <div className="bg-neutral-100 dark:bg-neutral-800 p-1.5 rounded-2xl flex space-x-1 max-w-md w-full shadow-inner border border-neutral-200/30 dark:border-neutral-700/30">
+            {(['academica', 'tecnica'] as const).map((tab) => (
+              <button
+                id={`tab-academic-${tab}`}
+                key={tab}
+                onClick={() => setActiveTab(tab)}
+                className={`flex-1 py-3 text-center font-display text-xs font-bold uppercase tracking-wider rounded-xl transition-all duration-300 cursor-pointer ${
+                  activeTab === tab
+                    ? 'bg-white dark:bg-neutral-900 text-[#102A43] dark:text-amber-400 shadow-md'
+                    : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-white'
+                }`}
+              >
+                Secundaria {tab === 'academica' ? 'Académica' : 'Técnica'}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Active Tab Showcase */}
         <motion.div 
           key={activeTab}
-          initial={{ opacity: 0, y: 15 }}
+          initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, ease: "easeOut" }}
-          className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-start bg-neutral-50 p-6 md:p-12 rounded-3xl border border-neutral-100 shadow-xs"
+          transition={{ duration: 0.8, delay: 0.05, ease: [0.16, 1, 0.3, 1] }}
+          className="grid grid-cols-1 lg:grid-cols-12 gap-16 items-start bg-neutral-50 dark:bg-neutral-950 p-8 md:p-16 rounded-3xl border border-neutral-200/50 dark:border-neutral-800/60 shadow-xl"
         >
           
           {/* Details Column */}
-          <div className="lg:col-span-6 space-y-6">
-            <div className="space-y-2">
+          <div className="lg:col-span-6 space-y-8">
+            <div className="space-y-3">
               <span className="text-xs uppercase tracking-widest text-neutral-400 font-bold block">{current.subtitle}</span>
-              <h3 className="font-display text-2xl sm:text-3xl font-bold text-[#102A43] tracking-tight">{current.title}</h3>
+              <h3 className="font-display text-2xl sm:text-3xl lg:text-4xl font-extrabold text-[#102A43] dark:text-white tracking-tight leading-tight">{current.title}</h3>
             </div>
             
-            <p className="text-sm text-neutral-600 leading-relaxed font-light">{current.desc}</p>
+            <p className="text-sm lg:text-base text-neutral-600 dark:text-neutral-300 leading-relaxed font-light">{current.desc}</p>
             
-            <div className="flex items-center space-x-3 text-[#102A43] bg-white border border-neutral-100 px-4 py-3 rounded-xl w-fit">
-              <Clock className="h-5 w-5 text-[#102A43]" />
-              <span className="text-xs font-bold">{current.schedule}</span>
+            <div className="flex items-center space-x-4 text-[#102A43] dark:text-amber-400 bg-white dark:bg-neutral-900 border border-neutral-200/50 dark:border-neutral-800 px-5 py-4 rounded-2xl w-fit shadow-xs">
+              <Clock className="h-5 w-5 text-amber-500 shrink-0" />
+              <span className="text-xs font-bold tracking-wide">{current.schedule}</span>
             </div>
 
-            <div className="space-y-3 pt-4 border-t border-neutral-200/50">
+            <div className="space-y-4 pt-6 border-t border-neutral-200/50 dark:border-neutral-800">
               <span className="text-xs uppercase tracking-wider text-neutral-400 font-semibold block">Especialidades del Plan de Estudios</span>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {current.focus.map((f, idx) => (
-                  <div key={idx} className="flex items-center space-x-2 text-xs text-neutral-700">
-                    <CheckSquare className="h-4 w-4 text-[#102A43] shrink-0" />
-                    <span className="font-medium">{f}</span>
+                  <div key={idx} className="flex items-center space-x-3 text-xs text-neutral-700 dark:text-neutral-300">
+                    <CheckSquare className="h-4.5 w-4.5 text-[#102A43] dark:text-amber-400 shrink-0" />
+                    <span className="font-light">{f}</span>
                   </div>
                 ))}
               </div>
@@ -199,13 +202,13 @@ export default function Academics() {
               <motion.div 
                 initial={{ scale: 0.95, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
-                transition={{ duration: 0.5, delay: 0.1 }}
-                className="relative rounded-2xl overflow-hidden aspect-[4/3] bg-neutral-200 border border-neutral-100 shadow-xs"
+                transition={{ duration: 0.8, delay: 0.15, ease: [0.16, 1, 0.3, 1] }}
+                className="relative rounded-2xl overflow-hidden aspect-[4/3] bg-neutral-200 border border-neutral-150 dark:border-neutral-800 shadow-md group"
               >
                 <img
                   src="https://images.unsplash.com/photo-1524486361537-8ad15938e1a3?w=600&auto=format&fit=crop&q=80"
                   alt={current.title}
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                   referrerPolicy="no-referrer"
                 />
                 <div className="absolute inset-0 bg-[#102A43]/10" />
@@ -213,8 +216,8 @@ export default function Academics() {
             ) : (
               /* Technical Courses Special Information Grid */
               <div className="space-y-6">
-                <div className="flex items-center justify-between border-b border-neutral-200 pb-2">
-                  <h4 className="text-xs uppercase tracking-wider text-[#102A43] font-bold">
+                <div className="flex items-center justify-between border-b border-neutral-200 dark:border-neutral-800 pb-3">
+                  <h4 className="text-xs uppercase tracking-wider text-[#102A43] dark:text-amber-400 font-bold">
                     Familias Técnicas Profesionales
                   </h4>
                   <span className="text-[10px] text-neutral-400 font-medium font-sans">Seleccione para ver detalles</span>
@@ -227,26 +230,26 @@ export default function Academics() {
                       <motion.div 
                         id={`family-card-${family.id}`}
                         key={family.id}
-                        initial={{ opacity: 0, x: 20 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ duration: 0.4, delay: idx * 0.1 }}
-                        whileHover={{ y: -4, scale: 1.01, transition: { duration: 0.2 } }}
+                        initial={{ opacity: 0, y: 15 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.6, delay: idx * 0.1, ease: [0.16, 1, 0.3, 1] }}
+                        whileHover={{ y: -4, transition: { duration: 0.2 } }}
                         onClick={() => setSelectedFamily(family)}
-                        className="group bg-white p-6 rounded-2xl border border-neutral-150 hover:border-[#102A43] shadow-xs hover:shadow-md transition-all cursor-pointer text-left relative overflow-hidden"
+                        className="group bg-white dark:bg-neutral-900 p-6 rounded-2xl border border-neutral-150 dark:border-neutral-850 hover:border-[#102A43] dark:hover:border-amber-400 shadow-xs hover:shadow-lg transition-all cursor-pointer text-left relative overflow-hidden"
                       >
-                        <div className="absolute top-0 right-0 w-24 h-24 bg-neutral-50 rounded-bl-full -z-0 group-hover:bg-[#102A43]/5 transition-colors" />
+                        <div className="absolute top-0 right-0 w-24 h-24 bg-neutral-50 dark:bg-neutral-800 rounded-bl-full -z-0 group-hover:bg-[#102A43]/5 dark:group-hover:bg-amber-400/5 transition-colors" />
                         <div className="relative z-10 flex items-start space-x-4">
-                          <div className="bg-[#102A43]/10 text-[#102A43] group-hover:bg-[#102A43] group-hover:text-white p-3 rounded-xl transition-all shrink-0">
+                          <div className="bg-[#102A43]/10 text-[#102A43] dark:bg-white/5 dark:text-amber-400 group-hover:bg-[#102A43] group-hover:text-white dark:group-hover:bg-amber-400 dark:group-hover:text-neutral-950 p-3.5 rounded-xl transition-all shrink-0">
                             {isInfo ? <Laptop className="h-6 w-6" /> : <BarChart3 className="h-6 w-6" />}
                           </div>
-                          <div className="space-y-1 pr-4">
-                            <h5 className="font-display font-bold text-sm text-[#102A43] group-hover:text-[#102A43] transition-colors">
+                          <div className="space-y-1.5 pr-4">
+                            <h5 className="font-display font-bold text-sm text-[#102A43] dark:text-white transition-colors">
                               Técnico en {family.name}
                             </h5>
-                            <p className="text-xs text-neutral-600 leading-relaxed font-light">
+                            <p className="text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed font-light">
                               {family.shortDesc}
                             </p>
-                            <span className="inline-flex items-center text-[10px] font-bold text-[#102A43] group-hover:translate-x-1 transition-transform pt-2">
+                            <span className="inline-flex items-center text-[10px] font-bold text-[#102A43] dark:text-amber-400 group-hover:translate-x-1 transition-transform pt-2">
                               Ver plan y descargar oferta <ArrowRight className="h-3 w-3 ml-1" />
                             </span>
                           </div>
@@ -261,20 +264,20 @@ export default function Academics() {
         </motion.div>
 
         {/* Academic Calendar Callout */}
-        <div className="mt-16 bg-neutral-50 rounded-2xl p-6 md:p-8 border border-neutral-150 flex flex-col md:flex-row items-center justify-between gap-6">
-          <div className="flex items-center space-x-4">
-            <div className="bg-[#102A43]/10 p-3 rounded-xl text-[#102A43]">
+        <div className="mt-16 bg-gradient-to-r from-neutral-50 to-neutral-100 dark:from-neutral-950 dark:to-neutral-900 rounded-3xl p-8 border border-neutral-200/50 dark:border-neutral-800/80 flex flex-col md:flex-row items-center justify-between gap-6 shadow-sm">
+          <div className="flex items-center space-x-5">
+            <div className="bg-[#102A43]/10 dark:bg-white/5 p-4 rounded-2xl text-[#102A43] dark:text-amber-400">
               <Calendar className="h-6 w-6" />
             </div>
             <div className="text-left">
               <span className="text-xs uppercase tracking-wider text-neutral-400 font-bold block font-sans">Calendario Escolar Oficial</span>
-              <span className="text-sm font-bold text-neutral-800 block mt-0.5">Consulte fechas de evaluaciones, feriados y ceremonias.</span>
+              <span className="text-sm font-bold text-neutral-800 dark:text-neutral-200 block mt-1">Consulte fechas de evaluaciones, feriados y ceremonias.</span>
             </div>
           </div>
           <button 
             id="download-calendar-btn"
             onClick={() => window.open(calendarUrl || "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf", "_blank")}
-            className="bg-[#102A43] hover:bg-[#243B53] text-white px-6 py-3 rounded-lg text-xs font-bold tracking-wider uppercase transition-colors shadow-xs shrink-0 flex items-center space-x-2"
+            className="bg-[#102A43] hover:bg-[#183d61] dark:bg-neutral-800 dark:hover:bg-neutral-700 text-white px-6 py-3.5 rounded-xl text-xs font-bold tracking-widest uppercase transition-colors shadow-md shrink-0 flex items-center space-x-2 cursor-pointer"
           >
             <Download className="h-4 w-4 text-[#FFFFFF]" />
             <span>Descargar Calendario (PDF)</span>

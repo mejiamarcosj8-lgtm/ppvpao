@@ -19,8 +19,11 @@ import ERPDashboard from './components/ERP_Dashboard';
 import PascualBot from './components/PascualBot';
 import { NotFoundPage, MaintenancePage } from './components/ErrorPages';
 import PublicCredentialView from './components/PublicCredentialView';
+import { ScrollReveal } from './components/ScrollReveal';
 import { User as UserType, UserRole } from './types';
 import { BookOpen, ShieldAlert, Search, X, ChevronRight, FileText } from 'lucide-react';
+// @ts-ignore
+import logoPPVPA from './assets/images/logo_ppvpa_1783806650263.jpg';
 
 export default function App() {
   const [view, setView] = useState<'web' | 'portal' | '404' | 'maintenance' | 'public-credential'>('web');
@@ -50,22 +53,72 @@ export default function App() {
       setPublicCredentialId(idParam);
       setView('public-credential');
     }
+
+    const supervisorId = params.get('supervisorCompanyId');
+    if (supervisorId) {
+      fetch('/api/companies')
+        .then(res => res.json())
+        .then(companies => {
+          const comp = companies.find((c: any) => c.id === supervisorId);
+          if (comp) {
+            const virtualSupervisor: UserType = {
+              id: `supervisor-${comp.id}`,
+              username: `supervisor_${comp.id}`,
+              nombreCompleto: `Supervisor: ${comp.contactoNombre || 'Encargado'}`,
+              role: 'docente',
+              correo: comp.contactoCorreo || 'supervisor@empresa.com',
+              telefono: comp.contactoTelefono || 'N/A',
+              fotografia: '',
+              activo: true,
+              isCompanySupervisor: true,
+              companyId: comp.id
+            };
+            setCurrentUser(virtualSupervisor);
+            localStorage.setItem('juan_pablo_duarte_user', JSON.stringify(virtualSupervisor));
+            setView('portal');
+          }
+        })
+        .catch(err => console.error("Error setting supervisor session:", err));
+    }
   }, []);
 
   useEffect(() => {
     // Load lists for real-time search engine
     fetch('/api/news')
-      .then((res) => res.json())
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
+        const contentType = res.headers.get("content-type");
+        if (!contentType || !contentType.includes("application/json")) {
+          throw new TypeError("Did not receive JSON from news endpoint!");
+        }
+        return res.json();
+      })
       .then((data) => setNewsList(data))
       .catch((err) => console.error("Error loading news for search:", err));
 
-    fetch('/api/users')
-      .then((res) => res.json())
+    fetch('/api/users?staff=true')
+      .then((res) => {
+        if (!res.ok) {
+          throw new Error(`HTTP error! status: ${res.status}`);
+        }
+        const contentType = res.headers.get("content-type");
+        if (!contentType || !contentType.includes("application/json")) {
+          throw new TypeError("Did not receive JSON from users endpoint!");
+        }
+        return res.json();
+      })
       .then((data) => setUsersList(data))
       .catch((err) => console.error("Error loading users for search:", err));
 
     fetch('/api/landing')
-      .then((res) => res.json())
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
+        const contentType = res.headers.get("content-type");
+        if (!contentType || !contentType.includes("application/json")) {
+          throw new TypeError("Did not receive JSON from landing endpoint!");
+        }
+        return res.json();
+      })
       .then((data) => setLandingData(data))
       .catch((err) => console.error("Error loading landing data for search:", err));
   }, [view]); // reload when switching back to home or dashboard
@@ -221,14 +274,37 @@ export default function App() {
           }}
         />
 
-        <AboutUs />
-        <StudentLife />
-        <Academics />
-        <Admissions />
-        <Governance />
-        <Staff />
-        <NewsSection />
-        <Contact />
+        <ScrollReveal variant="blur-reveal" duration={900}>
+          <AboutUs />
+        </ScrollReveal>
+
+        <ScrollReveal variant="slide-up" duration={800}>
+          <StudentLife />
+        </ScrollReveal>
+
+        <ScrollReveal variant="blur-reveal" duration={900}>
+          <Academics />
+        </ScrollReveal>
+
+        <ScrollReveal variant="scale-up" duration={800}>
+          <Admissions />
+        </ScrollReveal>
+
+        <ScrollReveal variant="blur-reveal" duration={900}>
+          <Governance />
+        </ScrollReveal>
+
+        <ScrollReveal variant="slide-up" duration={800}>
+          <Staff />
+        </ScrollReveal>
+
+        <ScrollReveal variant="scale-up" duration={850}>
+          <NewsSection />
+        </ScrollReveal>
+
+        <ScrollReveal variant="blur-reveal" duration={900}>
+          <Contact />
+        </ScrollReveal>
       </main>
 
       {/* Elegant Search Results Overlay Modal (UX Masterclass) */}
@@ -389,8 +465,13 @@ export default function App() {
           {/* Identity column */}
           <div className="space-y-4">
             <div className="flex items-center space-x-3 text-left">
-              <div className="bg-white p-2 rounded-lg">
-                <BookOpen className="h-5 w-5 text-[#102A43]" />
+              <div className="bg-white p-0.5 rounded-lg border border-neutral-800 flex items-center justify-center">
+                <img 
+                  src={logoPPVPA} 
+                  alt="Politécnico Prof. Víctor Pascual Agüero" 
+                  className="h-8 w-8 object-contain rounded select-none" 
+                  referrerPolicy="no-referrer"
+                />
               </div>
               <span className="font-display font-bold text-white text-sm sm:text-base tracking-tight">VÍCTOR PASCUAL AGÜERO</span>
             </div>

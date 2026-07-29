@@ -392,7 +392,7 @@ export default function StudentMeritView({
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
+                <table className="w-full text-left text-xs border-collapse min-w-[620px]">
                   <thead>
                     <tr className="border-b border-neutral-800 text-neutral-400 font-bold">
                       <th className="py-3 px-3 text-center w-[8%]">Posición</th>

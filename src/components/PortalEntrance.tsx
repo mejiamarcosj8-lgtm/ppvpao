@@ -37,7 +37,7 @@ export default function PortalEntrance({ onSelectRole }: PortalEntranceProps) {
     {
       role: 'admin' as UserRole,
       title: 'Portal Administrativo / Gestión',
-      desc: 'Control integral de la institución educativa: modifique datos del centro, administre estudiantes, asigne docentes a asignaturas y verifique auditoría completa.',
+      desc: 'Control integral de la institución educativa: modifique datos del centro, administre estudiantes y asigne docentes a asignaturas.',
       icon: Shield,
       color: '#1E1E1E'
     }

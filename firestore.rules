@@ -34,13 +34,32 @@ service cloud.firestore {
         "events",
         "auditLogs",
         "landingData",
+        "landingData_hero",
+        "landingData_about",
+        "landingData_aboutUs",
+        "landingData_studentLife",
+        "landingData_governance",
+        "landingData_admissions",
+        "landingData_attachments",
+        "landingData_technicalFamilies",
+        "landingData_staff",
         "observations",
         "citations",
         "suggestions",
         "comunicaciones",
         "pushSubscriptions",
         "carnetTemplates"
-      ];
+      ] || key.startsWith("users_")
+        || key.startsWith("grades_")
+        || key.startsWith("attendance_")
+        || key.startsWith("comunicaciones_")
+        || key.startsWith("auditLogs_")
+        || key.startsWith("tasks_")
+        || key.startsWith("news_")
+        || key.startsWith("events_")
+        || key.startsWith("observations_")
+        || key.startsWith("citations_")
+        || key.startsWith("suggestions_");
     }
 
     // 2. Collection Match Block for Central Liceo Data

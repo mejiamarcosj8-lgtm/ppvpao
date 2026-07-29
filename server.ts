@@ -10,10 +10,31 @@ import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
 import { initializeApp } from "firebase/app";
-import { getFirestore, doc, getDoc, setDoc } from "firebase/firestore";
+import { getFirestore, doc, getDoc, setDoc, deleteDoc } from "firebase/firestore";
 import webpush from "web-push";
+import sharp from "sharp";
+import nodemailer from "nodemailer";
 
 dotenv.config();
+
+async function optimizeBase64Image(base64Str: string): Promise<string> {
+  if (!base64Str || typeof base64Str !== "string" || !base64Str.startsWith("data:image/")) {
+    return base64Str;
+  }
+  const match = base64Str.match(/^data:image\/([a-zA-Z+]+);base64,(.+)$/);
+  if (!match) return base64Str;
+  const imgBuffer = Buffer.from(match[2], "base64");
+  try {
+    const compressed = await sharp(imgBuffer)
+      .resize({ width: 1200, withoutEnlargement: true })
+      .jpeg({ quality: 70 })
+      .toBuffer();
+    return `data:image/jpeg;base64,${compressed.toString("base64")}`;
+  } catch (err) {
+    console.error("[Sharp] Error optimizing image:", err);
+    return base64Str;
+  }
+}
 
 // Read firebase-applet-config.json
 const firebaseConfigPath = path.join(process.cwd(), "firebase-applet-config.json");
@@ -22,21 +43,100 @@ let firestoreDb: any = null;
 
 if (fs.existsSync(firebaseConfigPath)) {
   try {
-    const configData = JSON.parse(fs.readFileSync(firebaseConfigPath, "utf-8"));
-    firebaseApp = initializeApp({
-      apiKey: configData.apiKey,
-      authDomain: configData.authDomain,
-      projectId: configData.projectId,
-      storageBucket: configData.storageBucket,
-      messagingSenderId: configData.messagingSenderId,
-      appId: configData.appId
-    });
-    // Initialize Firestore with custom database ID
-    const dbId = configData.firestoreDatabaseId || "(default)";
-    firestoreDb = getFirestore(firebaseApp, dbId);
-    console.log("Firebase Firestore initialized successfully with Project ID:", configData.projectId, "Database ID:", dbId);
+    const configStr = fs.readFileSync(firebaseConfigPath, "utf-8").trim();
+    if (configStr) {
+      const configData = JSON.parse(configStr);
+      firebaseApp = initializeApp({
+        apiKey: configData.apiKey,
+        authDomain: configData.authDomain,
+        projectId: configData.projectId,
+        storageBucket: configData.storageBucket,
+        messagingSenderId: configData.messagingSenderId,
+        appId: configData.appId
+      });
+      // Initialize Firestore with custom database ID
+      let dbId = configData.firestoreDatabaseId || "(default)";
+      firestoreDb = getFirestore(firebaseApp, dbId);
+      console.log("Firebase Firestore initialized with Project ID:", configData.projectId, "Database ID:", dbId);
+
+      // Async self-healing connection test
+      if (dbId !== "(default)") {
+        console.log(`[Firebase] Testing connectivity to custom database: '${dbId}'...`);
+        getDoc(doc(firestoreDb, "liceo_data", "config"))
+          .then(() => {
+            console.log(`[Firebase] Connection verified on custom database ID: '${dbId}'`);
+          })
+          .catch((err: any) => {
+            const msg = String(err.message || err).toLowerCase();
+            if (msg.includes("permission") || msg.includes("insufficient") || msg.includes("denied")) {
+              console.warn(`[Firebase] Permission denied on custom database '${dbId}'. Self-healing: Falling back to '(default)' database.`);
+              firestoreDb = getFirestore(firebaseApp, "(default)");
+              console.log("[Firebase] Successfully fell back to '(default)' database.");
+            } else {
+              console.log(`[Firebase] Connectivity test on '${dbId}' completed:`, err.message || err);
+            }
+          });
+      }
+    }
   } catch (err) {
     console.error("Failed to initialize Firebase:", err);
+  }
+}
+
+const PENDING_SYNC_FILE = path.join(process.cwd(), "pending_sync.json");
+
+function getPendingSyncStatus(): boolean {
+  try {
+    if (fs.existsSync(PENDING_SYNC_FILE)) {
+      const data = JSON.parse(fs.readFileSync(PENDING_SYNC_FILE, "utf-8"));
+      return !!data.hasPendingSync;
+    }
+  } catch (err) {
+    // Ignore
+  }
+  return false;
+}
+
+function setPendingSyncStatus(status: boolean) {
+  try {
+    fs.writeFileSync(PENDING_SYNC_FILE, JSON.stringify({ hasPendingSync: status }), "utf-8");
+  } catch (err) {
+    // Ignore
+  }
+}
+
+const QUOTA_STATUS_FILE = path.join(process.cwd(), "firestore_quota_status.json");
+
+function isQuotaExceededError(err: any): boolean {
+  if (!err) return false;
+  const errMsg = String(err.message || err).toLowerCase();
+  const errCode = err.code;
+  return (
+    errCode === "resource-exhausted" ||
+    errCode === 8 ||
+    errMsg.includes("resource_exhausted") ||
+    errMsg.includes("quota limit exceeded") ||
+    errMsg.includes("quota exceeded")
+  );
+}
+
+function getQuotaExceededStatus(): boolean {
+  try {
+    if (fs.existsSync(QUOTA_STATUS_FILE)) {
+      const data = JSON.parse(fs.readFileSync(QUOTA_STATUS_FILE, "utf-8"));
+      return !!data.quotaExceeded;
+    }
+  } catch (err) {
+    // Ignore
+  }
+  return false;
+}
+
+function setQuotaExceededStatus(status: boolean) {
+  try {
+    fs.writeFileSync(QUOTA_STATUS_FILE, JSON.stringify({ quotaExceeded: status }), "utf-8");
+  } catch (err) {
+    // Ignore
   }
 }
 
@@ -63,61 +163,606 @@ const FIRESTORE_KEYS = [
   "carnetTemplates"
 ];
 
-async function syncFromFirestore(direction: "pull" | "push" | "auto" = "auto") {
-  if (!firestoreDb) return;
-  console.log(`Starting Firestore sync with direction: ${direction}...`);
-  const db = loadDb();
-  
-  for (const key of FIRESTORE_KEYS) {
+const INCREMENTAL_KEYS = [
+  "users",
+  "grades",
+  "attendance",
+  "comunicaciones",
+  "auditLogs",
+  "tasks",
+  "news",
+  "events",
+  "observations",
+  "citations",
+  "suggestions",
+  "companies",
+  "pasantias"
+];
+
+function mergeArrayById(localArray: any[], cloudArray: any[]): { merged: any[], changed: boolean } {
+  const safeLocal = Array.isArray(localArray) ? localArray : [];
+  const safeCloud = Array.isArray(cloudArray) ? cloudArray : [];
+
+  const mergedMap = new Map<string, any>();
+  let changed = false;
+
+  // 1. Put all cloud items in the map
+  for (const item of safeCloud) {
+    if (item && item.id) {
+      mergedMap.set(item.id, item);
+    }
+  }
+
+  // 2. Put local items if they don't exist in the map (meaning they are new local additions)
+  for (const item of safeLocal) {
+    if (item && item.id) {
+      if (!mergedMap.has(item.id)) {
+        mergedMap.set(item.id, item);
+        changed = true; // We found a local item that wasn't in the cloud!
+      }
+    }
+  }
+
+  return {
+    merged: Array.from(mergedMap.values()),
+    changed
+  };
+}
+
+function mergeArrayByIdLocalWins(localArray: any[], cloudArray: any[]): { merged: any[], changed: boolean } {
+  const safeLocal = Array.isArray(localArray) ? localArray : [];
+  const safeCloud = Array.isArray(cloudArray) ? cloudArray : [];
+
+  const mergedMap = new Map<string, any>();
+  let changed = false;
+
+  // 1. Put all local items in the map (so local versions are preserved)
+  for (const item of safeLocal) {
+    if (item && item.id) {
+      mergedMap.set(item.id, item);
+    }
+  }
+
+  // 2. Put cloud items if they don't exist in the map (meaning they are new cloud additions)
+  for (const item of safeCloud) {
+    if (item && item.id) {
+      if (!mergedMap.has(item.id)) {
+        mergedMap.set(item.id, item);
+        changed = true; // We found a cloud item that wasn't in local!
+      }
+    }
+  }
+
+  return {
+    merged: Array.from(mergedMap.values()),
+    changed
+  };
+}
+
+async function loadLegacyKeyFromFirestore(key: string): Promise<any> {
+  const CHUNKABLE_KEYS = [
+    "users", "grades", "attendance", "comunicaciones", "auditLogs",
+    "tasks", "news", "events", "observations", "citations", "suggestions"
+  ];
+
+  if (CHUNKABLE_KEYS.includes(key)) {
     try {
-      const docRef = doc(firestoreDb, "liceo_data", key);
-      
-      if (direction === "push") {
-        console.log(`[Push] Overwriting Firestore key '${key}' with local value...`);
-        const localValue = db[key] !== undefined ? db[key] : (defaultDb[key] || []);
-        await setDoc(docRef, { value: localValue });
-      } else if (direction === "pull") {
-        console.log(`[Pull] Overwriting local key '${key}' with Firestore value...`);
-        const docSnap = await getDoc(docRef);
-        if (docSnap.exists()) {
-          const cloudData = docSnap.data();
-          if (cloudData && cloudData.value !== undefined) {
-            db[key] = cloudData.value;
+      const metaDocRef = doc(firestoreDb, "liceo_data", `${key}_meta`);
+      const metaSnap = await getDoc(metaDocRef);
+      if (metaSnap.exists()) {
+        const metaData = metaSnap.data();
+        if (metaData && metaData.value && metaData.value.isChunked) {
+          const chunksCount = metaData.value.chunksCount || 0;
+          console.log(`[Chunking-Legacy] Loading key '${key}' from Firestore with ${chunksCount} chunks...`);
+          const mergedList: any[] = [];
+          for (let i = 0; i < chunksCount; i++) {
+            const chunkDocRef = doc(firestoreDb, "liceo_data", `${key}_chunk_${i}`);
+            const chunkSnap = await getDoc(chunkDocRef);
+            if (chunkSnap.exists()) {
+              const chunkData = chunkSnap.data();
+              if (chunkData && Array.isArray(chunkData.value)) {
+                mergedList.push(...chunkData.value);
+              }
+            }
           }
-        }
-      } else {
-        // "auto" (default)
-        const docSnap = await getDoc(docRef);
-        if (docSnap.exists()) {
-          const cloudData = docSnap.data();
-          if (cloudData && cloudData.value !== undefined) {
-            db[key] = cloudData.value;
-          }
-        } else {
-          console.log(`Document for key '${key}' does not exist in Firestore. Seeding from local database...`);
-          const localValue = db[key] !== undefined ? db[key] : (defaultDb[key] || []);
-          await setDoc(docRef, { value: localValue });
+          return mergedList;
         }
       }
-    } catch (err) {
-      console.error(`Error syncing key '${key}' with direction '${direction}':`, err);
+    } catch (metaErr: any) {
+      console.log(`[Chunking-Legacy] Meta document read skipped or failed for key '${key}':`, metaErr.message || metaErr);
+      if (isQuotaExceededError(metaErr)) {
+        setQuotaExceededStatus(true);
+      }
+    }
+  }
+
+  try {
+    const docRef = doc(firestoreDb, "liceo_data", key);
+    const docSnap = await getDoc(docRef);
+    if (docSnap.exists()) {
+      const cloudData = docSnap.data();
+      if (cloudData && cloudData.value !== undefined) {
+        return cloudData.value;
+      }
+    }
+  } catch (err: any) {
+    if (isQuotaExceededError(err)) {
+      setQuotaExceededStatus(true);
+    }
+  }
+  return undefined;
+}
+
+async function loadKeyFromFirestore(key: string): Promise<any> {
+  if (!firestoreDb) return undefined;
+  if (getQuotaExceededStatus()) {
+    console.log(`[Load] Bypassing Firestore load for '${key}' - using local database because quota is exceeded.`);
+    return undefined;
+  }
+  
+  if (INCREMENTAL_KEYS.includes(key)) {
+    try {
+      console.log(`[Load-Incremental] Loading index for '${key}'...`);
+      const indexDocRef = doc(firestoreDb, "liceo_data", `${key}_index`);
+      const indexSnap = await getDoc(indexDocRef);
+      
+      if (!indexSnap.exists()) {
+        console.log(`[Load-Incremental] No index found for '${key}'. Falling back to legacy loader.`);
+        const legacyVal = await loadLegacyKeyFromFirestore(key);
+        if (legacyVal && Array.isArray(legacyVal)) {
+          const now = Date.now();
+          for (const item of legacyVal) {
+            if (item && item.id && !item._sync_timestamp) {
+              item._sync_timestamp = now;
+            }
+          }
+        }
+        return legacyVal;
+      }
+
+      const cloudIndex = indexSnap.data()?.value || {};
+      const db = loadDb();
+      const localList = db[key] || [];
+      const localMap = new Map<string, any>();
+      for (const item of localList) {
+        if (item && item.id) localMap.set(item.id, item);
+      }
+
+      const mergedList: any[] = [];
+      const cloudIds = Object.keys(cloudIndex);
+
+      console.log(`[Load-Incremental] Key '${key}' index contains ${cloudIds.length} items. Comparing with local ${localList.length} items...`);
+
+      for (const id of cloudIds) {
+        const cloudTime = cloudIndex[id] || 0;
+        const localItem = localMap.get(id);
+        const localTime = localItem ? (localItem._sync_timestamp || 0) : 0;
+
+        if (localItem && localTime >= cloudTime) {
+          mergedList.push(localItem);
+        } else {
+          console.log(`[Load-Incremental] Fetching item '${key}_${id}' (Cloud: ${cloudTime} > Local: ${localTime})...`);
+          const itemDocRef = doc(firestoreDb, "liceo_data", `${key}_${id}`);
+          const itemSnap = await getDoc(itemDocRef);
+          if (itemSnap.exists()) {
+            const itemData = itemSnap.data()?.value;
+            if (itemData) {
+              itemData._sync_timestamp = cloudTime;
+              mergedList.push(itemData);
+            }
+          } else if (localItem) {
+            mergedList.push(localItem);
+          }
+        }
+      }
+
+      return mergedList;
+    } catch (err: any) {
+      if (isQuotaExceededError(err)) {
+        console.warn(`[Load] Quota exceeded while loading key '${key}' incrementally. Flagging status.`);
+        setQuotaExceededStatus(true);
+      } else {
+        console.error(`Error loading key '${key}' incrementally:`, err);
+      }
+      return undefined;
+    }
+  }
+
+  try {
+    const docRef = doc(firestoreDb, "liceo_data", key);
+    const docSnap = await getDoc(docRef);
+    if (docSnap.exists()) {
+      const cloudData = docSnap.data();
+      if (cloudData && cloudData.value !== undefined) {
+        return cloudData.value;
+      }
+    }
+  } catch (err: any) {
+    if (isQuotaExceededError(err)) {
+      setQuotaExceededStatus(true);
+    } else {
+      console.error(`Error loading non-incremental key '${key}' from Firestore:`, err);
+    }
+  }
+  return undefined;
+}
+
+async function saveKeyToFirestore(key: string, value: any) {
+  if (!firestoreDb) return;
+  if (getQuotaExceededStatus()) {
+    console.log(`[Save] Bypassing Firestore save for key '${key}' - running in local mode because quota is exceeded.`);
+    return;
+  }
+
+  if (INCREMENTAL_KEYS.includes(key) && Array.isArray(value)) {
+    try {
+      console.log(`[Save-Incremental] Syncing collection '${key}' incrementally...`);
+      const indexDocRef = doc(firestoreDb, "liceo_data", `${key}_index`);
+      const indexSnap = await getDoc(indexDocRef);
+      
+      let cloudIndex = indexSnap.exists() ? (indexSnap.data()?.value || {}) : {};
+      const now = Date.now();
+      let indexModified = false;
+
+      const db = loadDb();
+      const deletedPrefix = `${key}_`;
+      const deletedKeys = Object.keys(db.config._deleted_items || {}).filter(k => k.startsWith(deletedPrefix));
+      
+      for (const delKey of deletedKeys) {
+        const itemId = delKey.substring(deletedPrefix.length);
+        console.log(`[Save-Incremental] Deleting document ${delKey} from Firestore...`);
+        try {
+          const itemDocRef = doc(firestoreDb, "liceo_data", delKey);
+          await deleteDoc(itemDocRef);
+        } catch (delErr) {
+          console.error(`Error deleting doc ${delKey}:`, delErr);
+        }
+        delete cloudIndex[itemId];
+        delete db.config._deleted_items[delKey];
+        indexModified = true;
+      }
+
+      for (const item of value) {
+        if (!item || !item.id) continue;
+        const itemId = item.id;
+        const localTime = item._sync_timestamp || now;
+        const cloudTime = cloudIndex[itemId] || 0;
+
+        if (localTime > cloudTime) {
+          console.log(`[Save-Incremental] Uploading item '${key}_${itemId}' (Local: ${localTime} > Cloud: ${cloudTime})...`);
+          const itemDocRef = doc(firestoreDb, "liceo_data", `${key}_${itemId}`);
+          await setDoc(itemDocRef, { value: item });
+          cloudIndex[itemId] = localTime;
+          indexModified = true;
+        }
+      }
+
+      if (indexModified || !indexSnap.exists()) {
+        console.log(`[Save-Incremental] Saving updated index for '${key}'...`);
+        await setDoc(indexDocRef, { value: cloudIndex });
+      }
+
+      fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), "utf-8");
+      return;
+    } catch (err: any) {
+      if (isQuotaExceededError(err)) {
+        console.warn(`[Save] Quota exceeded while saving key '${key}' incrementally. Flagging status.`);
+        setQuotaExceededStatus(true);
+      } else {
+        console.error(`Error saving key '${key}' incrementally:`, err);
+      }
+      throw err;
+    }
+  }
+
+  try {
+    const docRef = doc(firestoreDb, "liceo_data", key);
+    await setDoc(docRef, { value: value });
+  } catch (err: any) {
+    if (isQuotaExceededError(err)) {
+      console.warn(`[Save] Quota exceeded while saving key '${key}' to Firestore. Flagging quota status.`);
+      setQuotaExceededStatus(true);
+    } else {
+      console.error(`Error saving key '${key}' to Firestore:`, err);
+    }
+    throw err;
+  }
+}
+
+async function syncFromFirestore(direction: "pull" | "push" | "auto" = "auto") {
+  if (!firestoreDb) return;
+  
+  console.log(`Starting Firestore sync with direction: ${direction}. Current quota exceeded status: ${getQuotaExceededStatus()}`);
+  const db = loadDb();
+  
+  const LANDING_SECTIONS = [
+    "hero", "about", "aboutUs", "studentLife", "governance",
+    "admissions", "attachments", "technicalFamilies", "staff"
+  ];
+  
+  let quotaExceededDetected = false;
+  
+  // Initialize local sync_meta if it doesn't exist
+  if (!db.config) db.config = {};
+  if (!db.config._sync_meta) db.config._sync_meta = {};
+  const localSyncMeta = db.config._sync_meta;
+  
+  try {
+    if (direction === "auto") {
+      console.log("[Sync-Auto] Fetching Cloud Config to check timestamps...");
+      const cloudConfig = await loadKeyFromFirestore("config");
+      
+      if (cloudConfig === undefined) {
+        console.warn("[Sync-Auto] Could not fetch Cloud Config. Sync aborted.");
+        return;
+      }
+      
+      const cloudSyncMeta = cloudConfig._sync_meta || {};
+      console.log("[Sync-Auto] Cloud Sync Metadata:", JSON.stringify(cloudSyncMeta));
+      console.log("[Sync-Auto] Local Sync Metadata:", JSON.stringify(localSyncMeta));
+      
+      let localModified = false;
+      let cloudModified = false;
+      
+      for (const key of FIRESTORE_KEYS) {
+        if (key === "config") continue; // We sync config at the end
+        
+        if (key === "landingData") {
+          if (!db.landingData) db.landingData = {};
+          for (const section of LANDING_SECTIONS) {
+            const subkey = `landingData_${section}`;
+            const cloudTime = Number(cloudSyncMeta[subkey] || 0);
+            const localTime = Number(localSyncMeta[subkey] || 0);
+            
+            if (cloudTime === localTime && localTime !== 0) {
+              continue;
+            }
+            
+            const sectionDocRef = doc(firestoreDb, "liceo_data", `landingData_${section}`);
+            if (cloudTime > localTime) {
+              console.log(`[Sync-Auto] Pulling landing section '${section}' (Cloud: ${cloudTime} > Local: ${localTime})...`);
+              const docSnap = await getDoc(sectionDocRef);
+              if (docSnap.exists()) {
+                const cloudData = docSnap.data();
+                if (cloudData && cloudData.value !== undefined) {
+                  const localValue = db.landingData[section];
+                  const cloudValue = cloudData.value;
+                  
+                  if (Array.isArray(localValue) && Array.isArray(cloudValue)) {
+                    const { merged } = mergeArrayById(localValue, cloudValue);
+                    db.landingData[section] = merged;
+                  } else if (typeof localValue === "object" && localValue !== null && typeof cloudValue === "object" && cloudValue !== null) {
+                    db.landingData[section] = { ...localValue, ...cloudValue };
+                  } else {
+                    db.landingData[section] = cloudValue;
+                  }
+                  
+                  localSyncMeta[subkey] = cloudTime;
+                  localModified = true;
+                  fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), "utf-8");
+                }
+              }
+            } else {
+              // Local is newer
+              console.log(`[Sync-Auto] Pushing landing section '${section}' (Local: ${localTime} > Cloud: ${cloudTime})...`);
+              const localValue = db.landingData[section] !== undefined ? db.landingData[section] : (defaultDb.landingData[section] || {});
+              
+              const docSnap = await getDoc(sectionDocRef);
+              let finalValue = localValue;
+              if (docSnap.exists()) {
+                const cloudData = docSnap.data();
+                if (cloudData && cloudData.value !== undefined && Array.isArray(localValue) && Array.isArray(cloudData.value)) {
+                  const { merged } = mergeArrayByIdLocalWins(localValue, cloudData.value);
+                  finalValue = merged;
+                  db.landingData[section] = merged;
+                  fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), "utf-8");
+                }
+              }
+              
+              await setDoc(sectionDocRef, { value: finalValue });
+              const newTime = Date.now();
+              localSyncMeta[subkey] = newTime;
+              cloudSyncMeta[subkey] = newTime;
+              cloudModified = true;
+              localModified = true;
+            }
+          }
+        } else {
+          // Regular keys like "users", "courses", etc.
+          const cloudTime = Number(cloudSyncMeta[key] || 0);
+          const localTime = Number(localSyncMeta[key] || 0);
+          
+          if (cloudTime === localTime && localTime !== 0) {
+            continue;
+          }
+          
+          if (cloudTime > localTime) {
+            console.log(`[Sync-Auto] Pulling key '${key}' (Cloud: ${cloudTime} > Local: ${localTime})...`);
+            const cloudValue = await loadKeyFromFirestore(key);
+            if (cloudValue !== undefined) {
+              const localValue = db[key];
+              if (Array.isArray(localValue) && Array.isArray(cloudValue)) {
+                const { merged } = mergeArrayById(localValue, cloudValue);
+                db[key] = merged;
+              } else if (typeof localValue === "object" && localValue !== null && typeof cloudValue === "object" && cloudValue !== null) {
+                db[key] = { ...localValue, ...cloudValue };
+              } else {
+                db[key] = cloudValue;
+              }
+              
+              if (key === "users" && Array.isArray(db.users)) {
+                for (const u of db.users) {
+                  if (u && u.id && !u.qrValue) {
+                    u.qrValue = u.id;
+                  }
+                }
+              }
+              
+              localSyncMeta[key] = cloudTime;
+              localModified = true;
+              fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), "utf-8");
+            }
+          } else {
+            // Local is newer
+            console.log(`[Sync-Auto] Pushing key '${key}' (Local: ${localTime} > Cloud: ${cloudTime})...`);
+            const localValue = db[key] !== undefined ? db[key] : (defaultDb[key] || []);
+            
+            const cloudValue = await loadKeyFromFirestore(key);
+            let finalValue = localValue;
+            if (cloudValue !== undefined && Array.isArray(localValue) && Array.isArray(cloudValue)) {
+              const { merged } = mergeArrayByIdLocalWins(localValue, cloudValue);
+              finalValue = merged;
+              db[key] = merged;
+              
+              if (key === "users" && Array.isArray(db.users)) {
+                for (const u of db.users) {
+                  if (u && u.id && !u.qrValue) {
+                    u.qrValue = u.id;
+                  }
+                }
+              }
+              fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), "utf-8");
+            }
+            
+            await saveKeyToFirestore(key, finalValue);
+            const newTime = Date.now();
+            localSyncMeta[key] = newTime;
+            cloudSyncMeta[key] = newTime;
+            cloudModified = true;
+            localModified = true;
+          }
+        }
+      }
+      
+      if (cloudModified || !cloudConfig._sync_meta) {
+        console.log("[Sync-Auto] Writing final Sync Metadata to Firestore...");
+        const mergedConfigValue = { ...db.config, _sync_meta: cloudSyncMeta };
+        await saveKeyToFirestore("config", mergedConfigValue);
+        localSyncMeta["config"] = cloudSyncMeta["config"] || Date.now();
+        localModified = true;
+      }
+      
+      if (localModified) {
+        cachedDb = db;
+        fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), "utf-8");
+      }
+      
+    } else {
+      // Manual force push or pull
+      for (const key of FIRESTORE_KEYS) {
+        if (quotaExceededDetected) break;
+        
+        try {
+          if (key === "landingData") {
+            const landingObj = db.landingData || defaultDb.landingData || {};
+            for (const section of LANDING_SECTIONS) {
+              const sectionDocRef = doc(firestoreDb, "liceo_data", `landingData_${section}`);
+              const subkey = `landingData_${section}`;
+              if (direction === "push") {
+                const localValue = landingObj[section] !== undefined ? landingObj[section] : (defaultDb.landingData[section] || {});
+                await setDoc(sectionDocRef, { value: localValue });
+                localSyncMeta[subkey] = Date.now();
+              } else {
+                const docSnap = await getDoc(sectionDocRef);
+                if (docSnap.exists()) {
+                  const cloudData = docSnap.data();
+                  if (cloudData && cloudData.value !== undefined) {
+                    db.landingData[section] = cloudData.value;
+                  }
+                }
+                localSyncMeta[subkey] = Date.now();
+              }
+            }
+          } else {
+            if (direction === "push") {
+              const localValue = db[key] !== undefined ? db[key] : (defaultDb[key] || []);
+              await saveKeyToFirestore(key, localValue);
+              localSyncMeta[key] = Date.now();
+            } else {
+              const cloudValue = await loadKeyFromFirestore(key);
+              if (cloudValue !== undefined) {
+                db[key] = cloudValue;
+                if (key === "users" && Array.isArray(db.users)) {
+                  for (const u of db.users) {
+                    if (u && u.id && !u.qrValue) {
+                      u.qrValue = u.id;
+                    }
+                  }
+                }
+                localSyncMeta[key] = Date.now();
+              }
+            }
+          }
+          fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), "utf-8");
+        } catch (keyErr: any) {
+          if (isQuotaExceededError(keyErr)) {
+            quotaExceededDetected = true;
+            setQuotaExceededStatus(true);
+          } else {
+            console.error(`Error syncing key '${key}':`, keyErr);
+          }
+        }
+      }
+      
+      if (direction === "push") {
+        await saveKeyToFirestore("config", { ...db.config, _sync_meta: localSyncMeta });
+      }
+      
+      cachedDb = db;
+      fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), "utf-8");
+    }
+  } catch (err: any) {
+    if (isQuotaExceededError(err)) {
+      console.warn("[Sync] Quota limit reached. Sync stopped.");
+      quotaExceededDetected = true;
+      setQuotaExceededStatus(true);
+    } else {
+      console.error("Error during sync:", err);
       throw err;
     }
   }
   
-  // Save merged state back to cachedDb and local file
-  cachedDb = db;
-  fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), "utf-8");
-  console.log(`Firestore sync completed successfully (${direction}).`);
+  console.log(`Firestore sync finished (${direction}). Quota status: ${getQuotaExceededStatus()}`);
+  if (quotaExceededDetected) {
+    throw new Error("Límite de cuota gratuita de Firestore excedido. Los cambios se han guardado de forma segura en la base de datos local.");
+  }
 }
 
 async function saveToFirestore(key: string, value: any) {
   if (!firestoreDb) return;
+  if (getQuotaExceededStatus()) {
+    console.log(`[Save] Bypassing saveToFirestore for '${key}' - running in local mode because quota is exceeded.`);
+    return;
+  }
   try {
-    const docRef = doc(firestoreDb, "liceo_data", key);
-    await setDoc(docRef, { value });
-  } catch (err) {
-    console.error(`Error saving key '${key}' to Firestore:`, err);
+    if (key === "landingData") {
+      const LANDING_SECTIONS = [
+        "hero",
+        "about",
+        "aboutUs",
+        "studentLife",
+        "governance",
+        "admissions",
+        "attachments",
+        "technicalFamilies",
+        "staff"
+      ];
+      const landingObj = value || {};
+      for (const section of LANDING_SECTIONS) {
+        const sectionDocRef = doc(firestoreDb, "liceo_data", `landingData_${section}`);
+        const localValue = landingObj[section] !== undefined ? landingObj[section] : (defaultDb.landingData[section] || {});
+        await setDoc(sectionDocRef, { value: localValue });
+      }
+    } else {
+      await saveKeyToFirestore(key, value);
+    }
+  } catch (err: any) {
+    if (isQuotaExceededError(err)) {
+      console.warn(`[Save] Quota exceeded while saving key '${key}' to Firestore. Flagging quota status.`);
+      setQuotaExceededStatus(true);
+    } else {
+      console.error(`Error saving key '${key}' to Firestore:`, err);
+    }
   }
 }
 
@@ -590,6 +1235,8 @@ const defaultDb = {
       ]
     },
     admissions: {
+      isOpen: true,
+      schoolYear: "2026-2027",
       title: "Únete a Nuestra Familia Educativa",
       subtitle: "Descubra las pautas necesarias para iniciar el proceso de inscripción y asegurar el porvenir académico de su hijo en el centro con mayor prestigio de Santo Domingo.",
       requirements: [
@@ -684,15 +1331,80 @@ function loadDb() {
   }
   try {
     const officialSubjectList = [
-      { name: "Lengua Española", suffix: "leng", defaultDocente: "usr-doc2" },
-      { name: "Matemática", suffix: "mat", defaultDocente: "usr-doc1" },
-      { name: "Ciencias de la Naturaleza", suffix: "nat", defaultDocente: "usr-doc1" },
-      { name: "Ciencias Sociales", suffix: "soc", defaultDocente: "usr-doc3" },
-      { name: "Lenguas Extranjeras: Inglés y Francés", suffix: "ext", defaultDocente: "usr-doc2" },
-      { name: "Formación Integral Humana y Religiosa", suffix: "rel", defaultDocente: "usr-doc3" },
-      { name: "Educación Física", suffix: "edf", defaultDocente: "usr-doc1" },
-      { name: "Educación Artística", suffix: "art", defaultDocente: "usr-doc3" }
+      { name: "Lengua Española", suffix: "leng", defaultDocente: "usr-doc2", tipo: "academica" },
+      { name: "Matemática", suffix: "mat", defaultDocente: "usr-doc1", tipo: "academica" },
+      { name: "Inglés", suffix: "ing", defaultDocente: "usr-doc2", tipo: "academica" },
+      { name: "Francés", suffix: "fra", defaultDocente: "usr-doc2", tipo: "academica" },
+      { name: "Ciencias Sociales", suffix: "soc", defaultDocente: "usr-doc3", tipo: "academica" },
+      { name: "Ciencias de la Naturaleza", suffix: "nat", defaultDocente: "usr-doc1", tipo: "academica" },
+      { name: "Formación Integral Humana y Religiosa", suffix: "rel", defaultDocente: "usr-doc3", tipo: "academica" },
+      { name: "Educación Física", suffix: "edf", defaultDocente: "usr-doc1", tipo: "academica" },
+      { name: "Educación Artística", suffix: "art", defaultDocente: "usr-doc3", tipo: "academica" }
     ];
+
+    const officialTechnicalCurriculums: Record<string, Record<string, string[]>> = {
+      Informatica: {
+        "4to": [
+          "Ofimática",
+          "Análisis y diseño de sistemas informáticos",
+          "Diseño y desarrollo de base de datos",
+          "Diseño de portales web y recursos multimedia"
+        ],
+        "5to": [
+          "Desarrollo de aplicaciones y sistemas de información",
+          "Formación y Orientación Laboral",
+          "Administración de base de datos",
+          "Análisis y diseño de reporte"
+        ],
+        "6to": [
+          "Emprendimiento",
+          "Implementación y mantenimiento de aplicaciones y sistemas informáticos",
+          "Desarrollo e implementación de soluciones web y multimedia"
+        ]
+      },
+      Comercio: {
+        "4to": [
+          "Ofimática",
+          "Información y atención al cliente",
+          "Gestión de Compras en un establecimiento comercial",
+          "Escaparatismo y promociones comerciales",
+          "Publicidad y comunicación comercial"
+        ],
+        "5to": [
+          "Formación y Orientación Laboral",
+          "Técnicas de ventas",
+          "Marketing",
+          "Contabilidad"
+        ],
+        "6to": [
+          "Emprendimiento",
+          "Organización de un sistema de información de consumo",
+          "Técnicas de entrevista y encuestas",
+          "Impuesto de Consumo"
+        ]
+      },
+      "Comercio y Mercadeo": {
+        "4to": [
+          "Ofimática",
+          "Información y atención al cliente",
+          "Gestión de Compras en un establecimiento comercial",
+          "Escaparatismo y promociones comerciales",
+          "Publicidad y comunicación comercial"
+        ],
+        "5to": [
+          "Formación y Orientación Laboral",
+          "Técnicas de ventas",
+          "Marketing",
+          "Contabilidad"
+        ],
+        "6to": [
+          "Emprendimiento",
+          "Organización de un sistema de información de consumo",
+          "Técnicas de entrevista y encuestas",
+          "Impuesto de Consumo"
+        ]
+      }
+    };
 
     let db: any;
     if (fs.existsSync(DB_FILE)) {
@@ -726,6 +1438,16 @@ function loadDb() {
 
     if (!db.comunicaciones) {
       db.comunicaciones = [];
+      updated = true;
+    }
+
+    if (!db.companies) {
+      db.companies = [];
+      updated = true;
+    }
+
+    if (!db.pasantias) {
+      db.pasantias = [];
       updated = true;
     }
 
@@ -773,25 +1495,96 @@ function loadDb() {
       }
     }
 
-    // Rebuild and enforce exactly 8 official subjects per course to avoid missing ones in grades/assignments
+    // Ensure courses have proper salidaOptativa properties
     if (db.courses && Array.isArray(db.courses)) {
+      db.courses.forEach((c: any) => {
+        const normName = (c.nombre || '').toLowerCase();
+        if (normName.includes("comercio") || normName.includes("mercadeo")) {
+          c.salidaOptativa = "Comercio";
+          c.familiaTecnica = "Comercio y Mercadeo";
+        } else if (normName.includes("inform")) {
+          c.salidaOptativa = "Informatica";
+          c.familiaTecnica = "Informática";
+        } else if (!c.salidaOptativa) {
+          if (normName.startsWith("4") || normName.startsWith("5") || normName.startsWith("6")) {
+            if (c.id.includes("crs-4a") || c.id.includes("crs-[#5a]") || c.id.includes("crs-[#6a]")) {
+              c.salidaOptativa = "Informatica";
+              c.familiaTecnica = "Informática";
+            } else if (c.id.includes("crs-[#4b]") || c.id.includes("crs-[#5b]") || c.id.includes("crs-[#6b]")) {
+              c.salidaOptativa = "Comercio";
+              c.familiaTecnica = "Comercio y Mercadeo";
+            } else {
+              c.salidaOptativa = "sin_tecnica";
+            }
+          } else {
+            c.salidaOptativa = "sin_tecnica";
+          }
+        }
+
+        if (!c.codigoUnico || (c.salidaOptativa === "Comercio" && c.codigoUnico.includes("INFORMATICA"))) {
+          const cleanName = c.nombre.replace(/[^0-9A-Z]/gi, '');
+          const opt = c.salidaOptativa || 'SIN_TECNICA';
+          c.codigoUnico = `${cleanName}-${opt.toUpperCase()}`;
+        }
+      });
+
+      // Build & preserve subjects per course
+      const existingSubjectsMap = new Map<string, any>();
+      (db.subjects || []).forEach((s: any) => {
+        existingSubjectsMap.set(`${s.cursoId}_${s.nombre.toLowerCase().trim()}`, s);
+      });
+
       const newSubjects: any[] = [];
       db.courses.forEach((course: any) => {
+        // 1. Academic Subjects
         officialSubjectList.forEach((subj) => {
-          let id = `sbj-${course.id}-${subj.suffix}`;
-          if (course.id === "crs-6a" || course.id === "crs-3a" || course.id === "crs-3b") {
-            if (subj.suffix === "mat") id = "sbj-mat6";
-            else if (subj.suffix === "leng") id = "sbj-leng6";
-            else if (subj.suffix === "soc") id = "sbj-soc6";
-            else id = `sbj-${course.id}-${subj.suffix}`;
-          }
+          const key = `${course.id}_${subj.name.toLowerCase().trim()}`;
+          const existing = existingSubjectsMap.get(key);
+          let id = existing ? existing.id : `sbj-${course.id}-${subj.suffix}`;
           newSubjects.push({
             id,
-            nombre: subj.name,
+            nombre: existing ? existing.nombre : subj.name,
             cursoId: course.id,
-            docenteId: subj.defaultDocente
+            docenteId: existing ? existing.docenteId : subj.defaultDocente,
+            tipo: "academica",
+            areaNaturaleza: existing ? existing.areaNaturaleza : undefined
           });
         });
+
+        // 2. Technical Subjects if course has technical track
+        if (course.salidaOptativa && course.salidaOptativa !== "sin_tecnica") {
+          const track = course.salidaOptativa; // "Informatica" | "Comercio"
+          let grado = "4to";
+          const normN = (course.nombre || "").toLowerCase();
+          if (normN.includes("5") || normN.includes("quinto")) grado = "5to";
+          if (normN.includes("6") || normN.includes("sexto")) grado = "6to";
+
+          const techList = officialTechnicalCurriculums[track]?.[grado] || [];
+          techList.forEach((techSubjName, idx) => {
+            const key = `${course.id}_${techSubjName.toLowerCase().trim()}`;
+            const existing = existingSubjectsMap.get(key);
+            const id = existing ? existing.id : `sbj-tech-${course.id}-${idx + 1}`;
+
+            // Initialize default RAs (RA1..RA8)
+            const defaultRAs = [1,2,3,4,5,6,7,8].map(num => ({
+              id: `ra-${num}`,
+              codigo: `RA${num}`,
+              descripcion: `Resultado de Aprendizaje ${num} para ${techSubjName}`,
+              calificacion: 0
+            }));
+
+            newSubjects.push({
+              id,
+              nombre: techSubjName,
+              cursoId: course.id,
+              docenteId: existing ? existing.docenteId : (track === "Informatica" ? "usr-doc1" : "usr-doc3"),
+              tipo: "tecnica",
+              familiaTecnica: track,
+              grado,
+              resultadosAprendizaje: existing?.resultadosAprendizaje || defaultRAs
+            });
+          });
+        }
       });
       db.subjects = newSubjects;
       updated = true;
@@ -820,6 +1613,19 @@ function loadDb() {
       });
     }
 
+    // Initialize timestamps for keys that lack them
+    const now = Date.now();
+    for (const key of INCREMENTAL_KEYS) {
+      if (db[key] && Array.isArray(db[key])) {
+        for (const item of db[key]) {
+          if (item && item.id && !item._sync_timestamp) {
+            item._sync_timestamp = now;
+            updated = true;
+          }
+        }
+      }
+    }
+
     if (updated) {
       fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), "utf-8");
     }
@@ -834,44 +1640,153 @@ function loadDb() {
 
 function saveDb(data: any) {
   try {
-    // 1. Save to local disk cache
-    fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), "utf-8");
+    const now = Date.now();
+    if (!data.config) data.config = {};
+    if (!data.config._sync_meta) data.config._sync_meta = {};
+    if (!data.config._deleted_items) data.config._deleted_items = {};
     
-    // 2. Identify and sync changes to Firestore asynchronously
-    if (firestoreDb) {
-      const oldDb = cachedDb || {};
+    // Detect which items changed or were deleted in each incremental collection compared to cachedDb
+    if (cachedDb) {
+      for (const key of INCREMENTAL_KEYS) {
+        if (Array.isArray(data[key])) {
+          const currentArray = data[key];
+          const cachedArray = cachedDb[key] || [];
+          
+          const currentMap = new Map<string, any>();
+          for (const item of currentArray) {
+            if (item && item.id) currentMap.set(item.id, item);
+          }
+          
+          const cachedMap = new Map<string, any>();
+          for (const item of cachedArray) {
+            if (item && item.id) {
+              const itemCopy = { ...item };
+              delete itemCopy._sync_timestamp;
+              cachedMap.set(item.id, itemCopy);
+            }
+          }
+          
+          for (const item of currentArray) {
+            if (!item || !item.id) continue;
+            
+            const itemCopy = { ...item };
+            delete itemCopy._sync_timestamp;
+            
+            const cachedItem = cachedMap.get(item.id);
+            if (!cachedItem || JSON.stringify(itemCopy) !== JSON.stringify(cachedItem)) {
+              item._sync_timestamp = now;
+              console.log(`[Detect-Incremental] Item ${item.id} in collection ${key} has changed/added. Local timestamp updated.`);
+            }
+          }
+          
+          for (const cachedItem of cachedArray) {
+            if (!cachedItem || !cachedItem.id) continue;
+            if (!currentMap.has(cachedItem.id)) {
+              console.log(`[Detect-Incremental] Item ${cachedItem.id} in collection ${key} was deleted.`);
+              data.config._deleted_items[`${key}_${cachedItem.id}`] = now;
+            }
+          }
+        }
+      }
+    } else {
+      for (const key of INCREMENTAL_KEYS) {
+        if (Array.isArray(data[key])) {
+          for (const item of data[key]) {
+            if (item && item.id && !item._sync_timestamp) {
+              item._sync_timestamp = now;
+            }
+          }
+        }
+      }
+    }
+
+    // Detect high-level changes for sync_meta
+    if (cachedDb) {
       for (const key of FIRESTORE_KEYS) {
-        const oldValueStr = JSON.stringify(oldDb[key]);
-        const newValueStr = JSON.stringify(data[key]);
-        if (oldValueStr !== newValueStr) {
-          saveToFirestore(key, data[key]);
+        if (key === "config") continue;
+        if (key === "landingData") {
+          const LANDING_SECTIONS = [
+            "hero", "about", "aboutUs", "studentLife", "governance",
+            "admissions", "attachments", "technicalFamilies", "staff"
+          ];
+          if (data.landingData && cachedDb.landingData) {
+            for (const section of LANDING_SECTIONS) {
+              const subkey = `landingData_${section}`;
+              if (JSON.stringify(data.landingData[section]) !== JSON.stringify(cachedDb.landingData[section])) {
+                console.log(`[Detect] Landing section '${section}' has changed. Updating local sync timestamp.`);
+                data.config._sync_meta[subkey] = now;
+              }
+            }
+          }
+        } else {
+          const cleanCurrent = Array.isArray(data[key]) 
+            ? data[key].map((item: any) => { const copy = { ...item }; delete copy._sync_timestamp; return copy; })
+            : data[key];
+          const cleanCached = Array.isArray(cachedDb[key])
+            ? cachedDb[key].map((item: any) => { const copy = { ...item }; delete copy._sync_timestamp; return copy; })
+            : cachedDb[key];
+            
+          if (JSON.stringify(cleanCurrent) !== JSON.stringify(cleanCached)) {
+            console.log(`[Detect] Key '${key}' has changed. Updating local sync timestamp.`);
+            data.config._sync_meta[key] = now;
+          }
+        }
+      }
+    } else {
+      for (const key of FIRESTORE_KEYS) {
+        if (key === "config") continue;
+        if (key === "landingData") {
+          const LANDING_SECTIONS = [
+            "hero", "about", "aboutUs", "studentLife", "governance",
+            "admissions", "attachments", "technicalFamilies", "staff"
+          ];
+          for (const section of LANDING_SECTIONS) {
+            const subkey = `landingData_${section}`;
+            if (!data.config._sync_meta[subkey]) {
+              data.config._sync_meta[subkey] = now;
+            }
+          }
+        } else {
+          if (!data.config._sync_meta[key]) {
+            data.config._sync_meta[key] = now;
+          }
         }
       }
     }
     
-    // 3. Update memory cache
+    data.config._sync_meta["config"] = now;
+
+    fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), "utf-8");
+    
+    if (firebaseApp) {
+      setPendingSyncStatus(true);
+    }
+    
     cachedDb = JSON.parse(JSON.stringify(data));
+    
+    // Broadcast lightweight database update signal to all active clients in real-time
+    broadcastDbUpdate();
   } catch (error) {
     console.error("Error saving database:", error);
   }
 }
 
+function broadcastDbUpdate() {
+  const payload = JSON.stringify({ type: "db_update" });
+  if (Array.isArray(sseClients)) {
+    sseClients.forEach(client => {
+      try {
+        client.res.write("data: " + payload + "\n\n");
+      } catch (err) {
+        console.error("Error sending SSE db_update to client:", err);
+      }
+    });
+  }
+}
+
 // Log audit actions helper
 function logAction(usuario: string, accion: string, detalles: string) {
-  const db = loadDb();
-  const newLog = {
-    id: "aud-" + Date.now(),
-    usuario,
-    accion,
-    detalles,
-    fecha: new Date().toISOString()
-  };
-  db.auditLogs.unshift(newLog);
-  // Cap logs at 100
-  if (db.auditLogs.length > 100) {
-    db.auditLogs = db.auditLogs.slice(0, 100);
-  }
-  saveDb(db);
+  // Discarded because audit log system is removed
 }
 
 // REST API Endpoints
@@ -880,11 +1795,17 @@ function logAction(usuario: string, accion: string, detalles: string) {
 app.get("/api/admin/db-status", (req, res) => {
   if (fs.existsSync(firebaseConfigPath)) {
     try {
-      const configData = JSON.parse(fs.readFileSync(firebaseConfigPath, "utf-8"));
+      const configStr = fs.readFileSync(firebaseConfigPath, "utf-8").trim();
+      if (!configStr) {
+        return res.json({ enabled: false, message: "Archivo de configuración vacío" });
+      }
+      const configData = JSON.parse(configStr);
       return res.json({
-        enabled: true,
+        enabled: !!firestoreDb,
         projectId: configData.projectId,
-        databaseId: configData.firestoreDatabaseId || "(default)"
+        databaseId: configData.firestoreDatabaseId || "(default)",
+        hasPendingSync: getPendingSyncStatus(),
+        quotaExceeded: getQuotaExceededStatus()
       });
     } catch (err) {
       return res.json({ enabled: false, error: "Error leyendo configuración" });
@@ -899,11 +1820,21 @@ app.post("/api/admin/db-sync", async (req, res) => {
   }
   const { direction } = req.body || {};
   try {
+    setQuotaExceededStatus(false); // Reset to retry on manual request
     await syncFromFirestore(direction || "auto");
-    res.json({ success: true });
+    setPendingSyncStatus(false);
+    res.json({ success: true, quotaExceeded: false });
   } catch (err: any) {
     console.error("Manual sync failed:", err);
-    res.status(500).json({ success: false, error: err.message || String(err) });
+    if (isQuotaExceededError(err) || err.message.includes("cuota gratuita")) {
+      res.json({
+        success: true,
+        warning: "Límite de cuota gratuita de Firestore excedido. El sistema ha guardado todos los datos en la base de datos local del servidor y continuará operando normalmente.",
+        quotaExceeded: true
+      });
+    } else {
+      res.status(500).json({ success: false, error: err.message || String(err) });
+    }
   }
 });
 
@@ -912,6 +1843,7 @@ app.post("/api/auth/login", (req, res) => {
   const { username, password } = req.body;
   const db = loadDb();
   
+  // Try to find regular user
   const user = db.users.find(u => u.username.toLowerCase() === username.toLowerCase());
   
   if (user) {
@@ -924,6 +1856,25 @@ app.post("/api/auth/login", (req, res) => {
       logAction(user.username, "Inicio de Sesión", `Acceso concedido al rol de ${user.role}.`);
       return res.json({ success: true, user });
     }
+  }
+
+  // Try to find company access code (for Internship business owners)
+  const company = (db.companies || []).find(c => c.accessCode && c.accessCode.toLowerCase() === username.trim().toLowerCase());
+  if (company && password === company.accessCode) {
+    const supervisorUser = {
+      id: `owner-${company.id}`,
+      username: company.accessCode,
+      nombreCompleto: `Supervisor - ${company.nombre}`,
+      role: "director", // Map to a director-like session for menu grouping
+      correo: company.contactoCorreo,
+      telefono: company.contactoTelefono,
+      fotografia: "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=150&auto=format&fit=crop&q=80",
+      activo: true,
+      companyId: company.id,
+      isCompanySupervisor: true // Custom flag to trigger Supervisor view directly
+    };
+    logAction(company.accessCode, "Inicio de Sesión Empresa", `El supervisor de ${company.nombre} inició sesión.`);
+    return res.json({ success: true, user: supervisorUser });
   }
   
   logAction(username || "Desconocido", "Fallo de Inicio de Sesión", `Intento fallido de inicio de sesión.`);
@@ -948,6 +1899,31 @@ app.post("/api/config/update", (req, res) => {
 // 3. User Endpoints
 app.get("/api/users", (req, res) => {
   const db = loadDb();
+  const { role, staff, minimal } = req.query;
+
+  if (staff === "true") {
+    const staffUsers = db.users.filter((u: any) => 
+      u.role === 'admin' || u.role === 'director' || u.role === 'docente' || u.role === 'registro' || u.role === 'orientacion'
+    );
+    return res.json(staffUsers);
+  }
+
+  if (role) {
+    const filteredUsers = db.users.filter((u: any) => u.role === role);
+    return res.json(filteredUsers);
+  }
+
+  if (minimal === "true") {
+    const minimalUsers = db.users.map((u: any) => ({
+      id: u.id,
+      nombreCompleto: u.nombreCompleto,
+      username: u.username,
+      role: u.role,
+      activo: u.activo
+    }));
+    return res.json(minimalUsers);
+  }
+
   res.json(db.users);
 });
 
@@ -956,10 +1932,13 @@ app.post("/api/users/create", (req, res) => {
   const db = loadDb();
   
   const id = "usr-" + Date.now();
+  const passwordToSet = (newUser.password && newUser.password.trim() !== "") ? newUser.password : newUser.username;
   const user = {
     id,
+    qrValue: id, // Permanent QR value
     activo: true,
-    ...newUser
+    ...newUser,
+    password: passwordToSet
   };
   
   db.users.push(user);
@@ -1002,7 +1981,7 @@ app.post("/api/users/reset-password", (req, res) => {
   const idx = db.users.findIndex(u => u.id === id);
   if (idx !== -1) {
     const user = db.users[idx];
-    const passwordToSet = newPassword || (user.username + "123");
+    const passwordToSet = newPassword || user.username;
     db.users[idx].password = passwordToSet;
     saveDb(db);
     logAction(modifier || "admin", "Restaurar Contraseña", `Se cambió o restauró la contraseña para ${user.nombreCompleto}.`);
@@ -1020,6 +1999,47 @@ app.get("/api/courses", (req, res) => {
 app.get("/api/subjects", (req, res) => {
   const db = loadDb();
   res.json(db.subjects);
+});
+
+app.post("/api/subjects/create", (req, res) => {
+  const { creator, newSubject } = req.body;
+  const db = loadDb();
+  const id = "sbj-" + Date.now();
+  const subject = {
+    id,
+    ...newSubject,
+    tipo: newSubject.tipo || "academica"
+  };
+  db.subjects.push(subject);
+  saveDb(db);
+  logAction(creator || "admin", "Creación de Asignatura", `Se creó la asignatura: ${subject.nombre}.`);
+  res.json({ success: true, subject });
+});
+
+app.post("/api/subjects/update", (req, res) => {
+  const { modifier, updatedSubject } = req.body;
+  const db = loadDb();
+  const idx = db.subjects.findIndex((s: any) => s.id === updatedSubject.id);
+  if (idx !== -1) {
+    db.subjects[idx] = { ...db.subjects[idx], ...updatedSubject };
+    saveDb(db);
+    logAction(modifier || "admin", "Edición de Asignatura", `Se actualizó la asignatura: ${updatedSubject.nombre}.`);
+    return res.json({ success: true, subject: db.subjects[idx] });
+  }
+  res.status(404).json({ success: false, message: "Asignatura no encontrada." });
+});
+
+app.post("/api/subjects/delete", (req, res) => {
+  const { modifier, id } = req.body;
+  const db = loadDb();
+  const subj = db.subjects.find((s: any) => s.id === id);
+  if (subj) {
+    db.subjects = db.subjects.filter((s: any) => s.id !== id);
+    saveDb(db);
+    logAction(modifier || "admin", "Eliminación de Asignatura", `Se eliminó la asignatura: ${subj.nombre}.`);
+    return res.json({ success: true });
+  }
+  res.status(404).json({ success: false, message: "Asignatura no encontrada." });
 });
 
 app.post("/api/courses/create", (req, res) => {
@@ -1146,7 +2166,42 @@ app.post("/api/grades/update", (req, res) => {
   const pc4 = getCompAvg(comp4_p1, comp4_p2, comp4_p3, comp4_p4);
 
   const pcList = [pc1, pc2, pc3, pc4].filter(pc => pc > 0);
-  const promedio = pcList.length > 0 ? Math.round(pcList.reduce((a, b) => a + b, 0) / pcList.length) : 0;
+  let promedio = pcList.length > 0 ? Math.round(pcList.reduce((a, b) => a + b, 0) / pcList.length) : 0;
+
+  // Handle Technical Subject RA calculation if RAs are present
+  let notaFinalTecnica = grade.notaFinalTecnica || 0;
+  let resultadosAprendizaje = grade.resultadosAprendizaje || (Array.isArray(grade.ras) ? grade.ras : []);
+
+  // Support ra1..ra8 properties
+  const raVals: number[] = [];
+  ['ra1', 'ra2', 'ra3', 'ra4', 'ra5', 'ra6', 'ra7', 'ra8'].forEach((raKey, i) => {
+    if (grade[raKey] !== undefined && grade[raKey] !== null && grade[raKey] !== '') {
+      const v = Number(grade[raKey]);
+      if (v > 0) {
+        raVals.push(v);
+        if (!resultadosAprendizaje.some((r: any) => r.codigo === `RA${i+1}`)) {
+          resultadosAprendizaje.push({ codigo: `RA${i+1}`, titulo: `Resultado de Aprendizaje ${i+1}`, calificacion: v });
+        } else {
+          resultadosAprendizaje = resultadosAprendizaje.map((r: any) => r.codigo === `RA${i+1}` ? { ...r, calificacion: v } : r);
+        }
+      }
+    }
+  });
+
+  if (resultadosAprendizaje.length > 0) {
+    const validRAs = resultadosAprendizaje.filter((r: any) => typeof r.calificacion === 'number' && r.calificacion > 0);
+    if (validRAs.length > 0) {
+      notaFinalTecnica = Math.round(validRAs.reduce((sum: number, r: any) => sum + Number(r.calificacion), 0) / validRAs.length);
+      promedio = notaFinalTecnica;
+    }
+  } else if (Array.isArray(grade.ras) && grade.ras.length > 0) {
+    const validRAs = grade.ras.filter((r: any) => typeof r.calificacion === 'number' && r.calificacion > 0);
+    if (validRAs.length > 0) {
+      notaFinalTecnica = Math.round(validRAs.reduce((sum: number, r: any) => sum + r.calificacion, 0) / validRAs.length);
+      promedio = notaFinalTecnica;
+    }
+  }
+
   const estado = promedio >= 70 ? "Aprobado" : "Reprobado";
 
   const getPeriodAvg = (val1: number, val2: number, val3: number, val4: number) => {
@@ -1168,6 +2223,17 @@ app.post("/api/grades/update", (req, res) => {
     comp4_p1, comp4_p2, comp4_p3, comp4_p4,
     pc1, pc2, pc3, pc4,
     p1, p2, p3, p4,
+    resultadosAprendizaje: resultadosAprendizaje.length > 0 ? resultadosAprendizaje : (idx !== -1 ? db.grades[idx].resultadosAprendizaje : undefined),
+    ras: resultadosAprendizaje.length > 0 ? resultadosAprendizaje : (grade.ras || (idx !== -1 ? db.grades[idx].ras : undefined)),
+    ra1: grade.ra1 !== undefined ? grade.ra1 : (idx !== -1 ? db.grades[idx].ra1 : undefined),
+    ra2: grade.ra2 !== undefined ? grade.ra2 : (idx !== -1 ? db.grades[idx].ra2 : undefined),
+    ra3: grade.ra3 !== undefined ? grade.ra3 : (idx !== -1 ? db.grades[idx].ra3 : undefined),
+    ra4: grade.ra4 !== undefined ? grade.ra4 : (idx !== -1 ? db.grades[idx].ra4 : undefined),
+    ra5: grade.ra5 !== undefined ? grade.ra5 : (idx !== -1 ? db.grades[idx].ra5 : undefined),
+    ra6: grade.ra6 !== undefined ? grade.ra6 : (idx !== -1 ? db.grades[idx].ra6 : undefined),
+    ra7: grade.ra7 !== undefined ? grade.ra7 : (idx !== -1 ? db.grades[idx].ra7 : undefined),
+    ra8: grade.ra8 !== undefined ? grade.ra8 : (idx !== -1 ? db.grades[idx].ra8 : undefined),
+    notaFinalTecnica: notaFinalTecnica || (idx !== -1 ? db.grades[idx].notaFinalTecnica : undefined),
     promedio,
     estado,
     updatedAt: new Date().toISOString().split("T")[0]
@@ -1667,6 +2733,9 @@ app.post("/api/tasks/create", (req, res) => {
     cursoId: newTask.cursoId,
     seccion: newTask.seccion,
     fechaEntrega: newTask.fechaEntrega,
+    horaSello: newTask.horaSello || "23:59",
+    plazoExtra: Number(newTask.plazoExtra) || 0,
+    familia: newTask.familia || "", // 'informática' or 'comercio'
     archivoAdjunto: newTask.archivoAdjunto || "",
     entregas: []
   };
@@ -1683,6 +2752,28 @@ app.post("/api/tasks/submit", (req, res) => {
   
   const taskIdx = db.tasks.findIndex(t => t.id === taskId);
   if (taskIdx !== -1) {
+    const task = db.tasks[taskIdx];
+    
+    // Check if task is sealed
+    if (task.fechaEntrega) {
+      const horaSello = task.horaSello || "23:59";
+      const limitDateStr = `${task.fechaEntrega}T${horaSello}:00`;
+      const limitDate = new Date(limitDateStr);
+      
+      if (!isNaN(limitDate.getTime())) {
+        const extraHours = Number(task.plazoExtra) || 0;
+        const finalLimitDate = new Date(limitDate.getTime() + extraHours * 60 * 60 * 1000);
+        const currentDate = new Date();
+        
+        if (currentDate > finalLimitDate) {
+          return res.status(403).json({ 
+            success: false, 
+            message: `La tarea ha sido sellada. El límite de entrega era el ${task.fechaEntrega} a las ${horaSello} ${extraHours > 0 ? `(más ${extraHours} horas de plazo extra)` : ""}.` 
+          });
+        }
+      }
+    }
+
     const submissionId = "sub-" + Date.now();
     const submission = {
       id: submissionId,
@@ -1776,6 +2867,433 @@ app.post("/api/notifications/mark-read", (req, res) => {
   res.status(404).json({ success: false, message: "Notificación no encontrada." });
 });
 
+// 7.5 Centro de Trabajo and Pasantias Endpoints
+app.get("/api/companies", (req, res) => {
+  const db = loadDb();
+  res.json(db.companies || []);
+});
+
+app.get("/api/pasantias", (req, res) => {
+  const db = loadDb();
+  res.json(db.pasantias || []);
+});
+
+app.post("/api/companies/create", (req, res) => {
+  const { nombre, direccion, contactoNombre, contactoTelefono, contactoCorreo, minHorasRequeridas, adminUser, estudianteIds } = req.body;
+  const db = loadDb();
+  
+  const id = "comp-" + Date.now();
+  // Access code: e.g., "EMP-" + first 3 letters capitalized + random number
+  const cleanName = nombre.replace(/[^a-zA-Z]/g, '').slice(0, 3).toUpperCase();
+  const accessCode = `EMP-${cleanName}-${Math.floor(100 + Math.random() * 900)}`;
+  
+  const newCompany = {
+    id,
+    nombre,
+    direccion,
+    contactoNombre,
+    contactoTelefono,
+    contactoCorreo,
+    minHorasRequeridas: Number(minHorasRequeridas) || 360,
+    accessCode,
+    qrValue: `ppvpa-pasantia:${id}`, // Custom prefix to validate scanned codes
+    createdAt: new Date().toISOString()
+  };
+  
+  db.companies = db.companies || [];
+  db.companies.push(newCompany);
+  
+  // Assign selected students if any
+  if (estudianteIds && Array.isArray(estudianteIds) && estudianteIds.length > 0) {
+    db.pasantias = db.pasantias || [];
+    estudianteIds.forEach((estId: string) => {
+      const student = (db.users || []).find((u: any) => u.id === estId);
+      if (student) {
+        // Deassign from other companies
+        db.pasantias = db.pasantias.filter((p: any) => p.estudianteId !== estId);
+        
+        const course = (db.courses || []).find((c: any) => c.id === student.cursoId);
+        const courseName = course ? course.nombre : "6to Grado";
+        
+        const pasId = "pas-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
+        db.pasantias.push({
+          id: pasId,
+          empresaId: id,
+          empresaNombre: nombre,
+          estudianteId: estId,
+          estudianteNombre: student.nombreCompleto,
+          matricula: student.matricula || "N/A",
+          cursoNombre: courseName,
+          fechaInicio: new Date().toISOString().split("T")[0],
+          minHorasRequeridas: Number(minHorasRequeridas) || 360,
+          horasAcumuladas: 0,
+          estado: "Inactivo",
+          horasDiarias: {},
+          horasSemanales: {},
+          sessionState: "checked_out"
+        });
+      }
+    });
+  }
+  
+  saveDb(db);
+  
+  logAction(adminUser || "Administrador", "Creación de Empresa", `Se registró la empresa '${nombre}' con código de acceso ${accessCode}.`);
+  res.json({ success: true, company: newCompany });
+});
+
+app.post("/api/companies/assign-student", (req, res) => {
+  const { empresaId, estudianteId, adminUser } = req.body;
+  const db = loadDb();
+  
+  const company = (db.companies || []).find((c: any) => c.id === empresaId);
+  const student = (db.users || []).find((u: any) => u.id === estudianteId);
+  
+  if (!company || !student) {
+    return res.status(404).json({ success: false, message: "Empresa o estudiante no encontrado." });
+  }
+  
+  // Find course name or assume Sixth Grade family
+  const course = (db.courses || []).find((c: any) => c.id === student.cursoId);
+  const courseName = course ? course.nombre : "6to Grado";
+  
+  db.pasantias = db.pasantias || [];
+  
+  // Check if already assigned
+  const existingIdx = db.pasantias.findIndex((p: any) => p.estudianteId === estudianteId && p.empresaId === empresaId);
+  if (existingIdx !== -1) {
+    return res.status(400).json({ success: false, message: "Este estudiante ya está asignado a esta empresa." });
+  }
+  
+  // Deassign from other companies if needed (a student usually has one internship at a time)
+  db.pasantias = db.pasantias.filter((p: any) => p.estudianteId !== estudianteId);
+  
+  const id = "pas-" + Date.now();
+  const newPasantia = {
+    id,
+    empresaId,
+    empresaNombre: company.nombre,
+    estudianteId,
+    estudianteNombre: student.nombreCompleto,
+    matricula: student.matricula || "N/A",
+    cursoNombre: courseName,
+    fechaInicio: new Date().toISOString().split("T")[0],
+    minHorasRequeridas: company.minHorasRequeridas || 360,
+    horasAcumuladas: 0,
+    estado: "Inactivo" as const, // Inactivo (checked-out), Activo (checked-in), Pausado (paused)
+    horasDiarias: {},
+    horasSemanales: {},
+    sessionState: "checked_out" as const
+  };
+  
+  db.pasantias.push(newPasantia);
+  saveDb(db);
+  
+  logAction(adminUser || "Administrador", "Asignación de Pasantía", `Se asignó al estudiante ${student.nombreCompleto} a la empresa ${company.nombre}.`);
+  res.json({ success: true, pasantia: newPasantia });
+});
+
+app.post("/api/companies/delete", (req, res) => {
+  const { companyId, adminUser } = req.body;
+  const db = loadDb();
+  
+  const company = (db.companies || []).find((c: any) => c.id === companyId);
+  if (!company) {
+    return res.status(404).json({ success: false, message: "Empresa no encontrada." });
+  }
+  
+  db.companies = (db.companies || []).filter((c: any) => c.id !== companyId);
+  
+  // Also delete associated pasantias
+  const affectedPasantiasCount = (db.pasantias || []).filter((p: any) => p.empresaId === companyId).length;
+  db.pasantias = (db.pasantias || []).filter((p: any) => p.empresaId !== companyId);
+  
+  saveDb(db);
+  
+  logAction(adminUser || "Administrador", "Eliminación de Empresa", `Se eliminó la empresa '${company.nombre}' y se desvincularon ${affectedPasantiasCount} estudiantes.`);
+  res.json({ success: true, message: `Empresa eliminada correctamente. Se desvinculó a ${affectedPasantiasCount} estudiantes.` });
+});
+
+app.post("/api/companies/remove-student", (req, res) => {
+  const { pasantiaId, adminUser } = req.body;
+  const db = loadDb();
+  
+  const pasantia = (db.pasantias || []).find((p: any) => p.id === pasantiaId);
+  if (!pasantia) {
+    return res.status(404).json({ success: false, message: "Asignación o estudiante no encontrado." });
+  }
+  
+  db.pasantias = (db.pasantias || []).filter((p: any) => p.id !== pasantiaId);
+  saveDb(db);
+  
+  logAction(adminUser || "Administrador", "Remoción de Estudiante", `Se removió a ${pasantia.estudianteNombre} de la empresa ${pasantia.empresaNombre}.`);
+  res.json({ success: true, message: "Estudiante desvinculado correctamente de la empresa." });
+});
+
+// Student scan QR or input QR code
+app.post("/api/companies/scan-qr", (req, res) => {
+  const { qrValue, estudianteId } = req.body;
+  const db = loadDb();
+  
+  // Verify QR value format "ppvpa-pasantia:comp-XXX"
+  if (!qrValue || !qrValue.startsWith("ppvpa-pasantia:")) {
+    return res.status(400).json({ success: false, message: "Código QR inválido para el sistema de pasantías PPVPA." });
+  }
+  
+  const empresaId = qrValue.split(":")[1];
+  const company = (db.companies || []).find((c: any) => c.id === empresaId);
+  if (!company) {
+    return res.status(404).json({ success: false, message: "La empresa asociada al código QR no existe." });
+  }
+  
+  const pasIdx = (db.pasantias || []).findIndex((p: any) => p.estudianteId === estudianteId && p.empresaId === empresaId);
+  if (pasIdx === -1) {
+    return res.status(403).json({ success: false, message: "No estás asignado a esta empresa en tus pasantías." });
+  }
+  
+  const pasantia = db.pasantias[pasIdx];
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const dateStr = nowIso.split("T")[0];
+  
+  // ISO week calculator helper
+  const getWeekStr = (d: Date) => {
+    const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    const dayNum = date.getUTCDay() || 7;
+    date.setUTCDate(date.getUTCDate() + 4 - dayNum);
+    const yearStart = new Date(Date.UTC(date.getUTCFullYear(),0,1));
+    const weekNo = Math.ceil((((date.getTime() - yearStart.getTime()) / 86400000) + 1)/7);
+    return `${date.getUTCFullYear()}-W${weekNo.toString().padStart(2, '0')}`;
+  };
+  const weekStr = getWeekStr(now);
+  
+  let msg = "";
+  
+  if (pasantia.sessionState === "checked_out" || !pasantia.sessionState) {
+    // CLOCK-IN
+    pasantia.sessionState = "checked_in";
+    pasantia.estado = "Activo";
+    pasantia.checkInTime = nowIso;
+    msg = `Entrada registrada con éxito en ${company.nombre} a las ${now.toLocaleTimeString('es-DO')}. ¡Buen trabajo!`;
+  } else if (pasantia.sessionState === "checked_in") {
+    // CLOCK-OUT
+    const checkIn = new Date(pasantia.checkInTime);
+    const elapsedMs = now.getTime() - checkIn.getTime();
+    // Round to 2 decimals for precision, convert ms to hours
+    const elapsedHours = Math.max(0, parseFloat((elapsedMs / (1000 * 60 * 60)).toFixed(2)));
+    
+    pasantia.horasAcumuladas = parseFloat((Number(pasantia.horasAcumuladas || 0) + elapsedHours).toFixed(2));
+    
+    pasantia.horasDiarias = pasantia.horasDiarias || {};
+    pasantia.horasDiarias[dateStr] = parseFloat((Number(pasantia.horasDiarias[dateStr] || 0) + elapsedHours).toFixed(2));
+    
+    pasantia.horasSemanales = pasantia.horasSemanales || {};
+    pasantia.horasSemanales[weekStr] = parseFloat((Number(pasantia.horasSemanales[weekStr] || 0) + elapsedHours).toFixed(2));
+    
+    pasantia.sessionState = "checked_out";
+    pasantia.estado = "Inactivo";
+    pasantia.checkInTime = null;
+    
+    msg = `Salida registrada con éxito de ${company.nombre}. Sumaste ${elapsedHours} horas hoy.`;
+  } else if (pasantia.sessionState === "paused") {
+    // Resuming from QR scan is allowed too!
+    pasantia.sessionState = "checked_in";
+    pasantia.estado = "Activo";
+    pasantia.checkInTime = nowIso;
+    msg = `Pasantía reanudada con éxito a las ${now.toLocaleTimeString('es-DO')}.`;
+  }
+  
+  db.pasantias[pasIdx] = pasantia;
+  saveDb(db);
+  
+  logAction(pasantia.estudianteNombre, "Escaneo QR Trabajo", `Escaneó QR en ${company.nombre}: ${msg}`);
+  res.json({ success: true, pasantia, message: msg });
+});
+
+// Company Owner Toggle (Pause/Resume individual student session)
+app.post("/api/companies/session-toggle", (req, res) => {
+  const { pasantiaId, action, simulatedHours } = req.body; // action: 'pause' or 'resume' or 'add-manual'
+  const db = loadDb();
+  
+  const pasIdx = (db.pasantias || []).findIndex((p: any) => p.id === pasantiaId);
+  if (pasIdx === -1) {
+    return res.status(404).json({ success: false, message: "Registro de pasantía no encontrado." });
+  }
+  
+  const pasantia = db.pasantias[pasIdx];
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const dateStr = nowIso.split("T")[0];
+  
+  const getWeekStr = (d: Date) => {
+    const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    const dayNum = date.getUTCDay() || 7;
+    date.setUTCDate(date.getUTCDate() + 4 - dayNum);
+    const yearStart = new Date(Date.UTC(date.getUTCFullYear(),0,1));
+    const weekNo = Math.ceil((((date.getTime() - yearStart.getTime()) / 86400000) + 1)/7);
+    return `${date.getUTCFullYear()}-W${weekNo.toString().padStart(2, '0')}`;
+  };
+  const weekStr = getWeekStr(now);
+  
+  let msg = "";
+  
+  if (action === "pause") {
+    if (pasantia.sessionState !== "checked_in") {
+      return res.status(400).json({ success: false, message: "El estudiante no está en una sesión activa para pausar." });
+    }
+    
+    const checkIn = new Date(pasantia.checkInTime);
+    let elapsedMs = now.getTime() - checkIn.getTime();
+    
+    // Support simulated manual override hours
+    let elapsedHours = Math.max(0, parseFloat((elapsedMs / (1000 * 60 * 60)).toFixed(2)));
+    if (simulatedHours && simulatedHours !== "real" && Number(simulatedHours) > 0) {
+      elapsedHours = Number(simulatedHours);
+    }
+    
+    pasantia.horasAcumuladas = parseFloat((Number(pasantia.horasAcumuladas || 0) + elapsedHours).toFixed(2));
+    
+    pasantia.horasDiarias = pasantia.horasDiarias || {};
+    pasantia.horasDiarias[dateStr] = parseFloat((Number(pasantia.horasDiarias[dateStr] || 0) + elapsedHours).toFixed(2));
+    
+    pasantia.horasSemanales = pasantia.horasSemanales || {};
+    pasantia.horasSemanales[weekStr] = parseFloat((Number(pasantia.horasSemanales[weekStr] || 0) + elapsedHours).toFixed(2));
+    
+    pasantia.sessionState = "paused";
+    pasantia.estado = "Pausado";
+    pasantia.checkInTime = null;
+    
+    msg = `Sesión de pasantía pausada para ${pasantia.estudianteNombre}. Se sumaron ${elapsedHours} horas.`;
+  } else if (action === "checkout") {
+    if (pasantia.sessionState !== "checked_in" && pasantia.sessionState !== "paused") {
+      return res.status(400).json({ success: false, message: "El estudiante no tiene una sesión activa para cerrar." });
+    }
+    
+    let elapsedHours = 0;
+    if (pasantia.checkInTime) {
+      const checkIn = new Date(pasantia.checkInTime);
+      const elapsedMs = now.getTime() - checkIn.getTime();
+      elapsedHours = Math.max(0, parseFloat((elapsedMs / (1000 * 60 * 60)).toFixed(2)));
+    }
+    
+    if (simulatedHours && simulatedHours !== "real" && Number(simulatedHours) > 0) {
+      elapsedHours = Number(simulatedHours);
+    }
+    
+    pasantia.horasAcumuladas = parseFloat((Number(pasantia.horasAcumuladas || 0) + elapsedHours).toFixed(2));
+    
+    pasantia.horasDiarias = pasantia.horasDiarias || {};
+    pasantia.horasDiarias[dateStr] = parseFloat((Number(pasantia.horasDiarias[dateStr] || 0) + elapsedHours).toFixed(2));
+    
+    pasantia.horasSemanales = pasantia.horasSemanales || {};
+    pasantia.horasSemanales[weekStr] = parseFloat((Number(pasantia.horasSemanales[weekStr] || 0) + elapsedHours).toFixed(2));
+    
+    pasantia.sessionState = "checked_out";
+    pasantia.estado = "Inactivo";
+    pasantia.checkInTime = null;
+    
+    msg = `Turno cerrado con éxito para ${pasantia.estudianteNombre}. Se sumaron ${elapsedHours} horas de trabajo de forma real.`;
+  } else if (action === "resume") {
+    pasantia.sessionState = "checked_in";
+    pasantia.estado = "Activo";
+    pasantia.checkInTime = nowIso;
+    
+    msg = `Sesión de pasantía reanudada para ${pasantia.estudianteNombre}.`;
+  } else if (action === "add-manual") {
+    const hours = Number(simulatedHours) || 0;
+    pasantia.horasAcumuladas = parseFloat((Number(pasantia.horasAcumuladas || 0) + hours).toFixed(2));
+    
+    pasantia.horasDiarias = pasantia.horasDiarias || {};
+    pasantia.horasDiarias[dateStr] = parseFloat((Number(pasantia.horasDiarias[dateStr] || 0) + hours).toFixed(2));
+    
+    pasantia.horasSemanales = pasantia.horasSemanales || {};
+    pasantia.horasSemanales[weekStr] = parseFloat((Number(pasantia.horasSemanales[weekStr] || 0) + hours).toFixed(2));
+    
+    msg = `Se añadieron manualmente ${hours} horas a ${pasantia.estudianteNombre}.`;
+  }
+  
+  db.pasantias[pasIdx] = pasantia;
+  saveDb(db);
+  
+  logAction("Supervisor Empresa", "Control Pasantía", `Acción '${action}' sobre ${pasantia.estudianteNombre}: ${msg}`);
+  res.json({ success: true, pasantia, message: msg });
+});
+
+// Pause all active students in a company
+app.post("/api/companies/pause-all", (req, res) => {
+  const { empresaId, simulatedHours } = req.body;
+  const db = loadDb();
+  
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const dateStr = nowIso.split("T")[0];
+  
+  const getWeekStr = (d: Date) => {
+    const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    const dayNum = date.getUTCDay() || 7;
+    date.setUTCDate(date.getUTCDate() + 4 - dayNum);
+    const yearStart = new Date(Date.UTC(date.getUTCFullYear(),0,1));
+    const weekNo = Math.ceil((((date.getTime() - yearStart.getTime()) / 86400000) + 1)/7);
+    return `${date.getUTCFullYear()}-W${weekNo.toString().padStart(2, '0')}`;
+  };
+  const weekStr = getWeekStr(now);
+  
+  let pausedCount = 0;
+  
+  db.pasantias = (db.pasantias || []).map((pasantia: any) => {
+    if (pasantia.empresaId === empresaId && pasantia.sessionState === "checked_in") {
+      const checkIn = new Date(pasantia.checkInTime);
+      let elapsedMs = now.getTime() - checkIn.getTime();
+      let elapsedHours = Math.max(0, parseFloat((elapsedMs / (1000 * 60 * 60)).toFixed(2)));
+      
+      if (simulatedHours && Number(simulatedHours) > 0) {
+        elapsedHours = Number(simulatedHours);
+      }
+      
+      pasantia.horasAcumuladas = parseFloat((Number(pasantia.horasAcumuladas || 0) + elapsedHours).toFixed(2));
+      
+      pasantia.horasDiarias = pasantia.horasDiarias || {};
+      pasantia.horasDiarias[dateStr] = parseFloat((Number(pasantia.horasDiarias[dateStr] || 0) + elapsedHours).toFixed(2));
+      
+      pasantia.horasSemanales = pasantia.horasSemanales || {};
+      pasantia.horasSemanales[weekStr] = parseFloat((Number(pasantia.horasSemanales[weekStr] || 0) + elapsedHours).toFixed(2));
+      
+      pasantia.sessionState = "paused";
+      pasantia.estado = "Pausado";
+      pasantia.checkInTime = null;
+      pausedCount++;
+    }
+    return pasantia;
+  });
+  
+  saveDb(db);
+  logAction("Supervisor Empresa", "Pausa General", `Se pausó la sesión de ${pausedCount} estudiantes.`);
+  res.json({ success: true, message: `Se pausó la sesión de ${pausedCount} estudiantes.` });
+});
+
+// Resume all paused students in a company
+app.post("/api/companies/resume-all", (req, res) => {
+  const { empresaId } = req.body;
+  const db = loadDb();
+  
+  const nowIso = new Date().toISOString();
+  let resumedCount = 0;
+  
+  db.pasantias = (db.pasantias || []).map((pasantia: any) => {
+    if (pasantia.empresaId === empresaId && pasantia.sessionState === "paused") {
+      pasantia.sessionState = "checked_in";
+      pasantia.estado = "Activo";
+      pasantia.checkInTime = nowIso;
+      resumedCount++;
+    }
+    return pasantia;
+  });
+  
+  saveDb(db);
+  logAction("Supervisor Empresa", "Reanudación General", `Se reanudó la sesión de ${resumedCount} estudiantes.`);
+  res.json({ success: true, message: `Se reanudó la sesión de ${resumedCount} estudiantes.` });
+});
+
 // 8. News Endpoints
 app.get("/api/news", (req, res) => {
   const db = loadDb();
@@ -1844,10 +3362,9 @@ app.post("/api/events/create", (req, res) => {
   res.json({ success: true, event: newEvent });
 });
 
-// 10. Audit Logs Endpoints
+// 10. Audit Logs Endpoints (Disabled)
 app.get("/api/audit-logs", (req, res) => {
-  const db = loadDb();
-  res.json(db.auditLogs);
+  res.json([]);
 });
 
 // 10.1 Observations Endpoints
@@ -2109,9 +3626,27 @@ app.get("/api/landing", (req, res) => {
   res.json(landing);
 });
 
-app.post("/api/landing/update", (req, res) => {
+app.post("/api/landing/update", async (req, res) => {
   const { username, landingData } = req.body;
   const db = loadDb();
+  
+  // Optimize any base64 images in landingData before merging
+  if (landingData) {
+    if (landingData.hero && Array.isArray(landingData.hero.slides)) {
+      for (const slide of landingData.hero.slides) {
+        if (slide.image && slide.image.startsWith("data:image/")) {
+          slide.image = await optimizeBase64Image(slide.image);
+        }
+      }
+    }
+    const sections = ["about", "aboutUs", "studentLife", "governance", "admissions", "staff"];
+    for (const section of sections) {
+      if (landingData[section] && landingData[section].image && landingData[section].image.startsWith("data:image/")) {
+        landingData[section].image = await optimizeBase64Image(landingData[section].image);
+      }
+    }
+  }
+
   db.landingData = { ...db.landingData, ...landingData };
   if (db.landingData) {
     if (db.landingData.about) {
@@ -2126,8 +3661,39 @@ app.post("/api/landing/update", (req, res) => {
   res.json({ success: true, landingData: db.landingData });
 });
 
+// Helper to send real emails via Gmail SMTP
+async function sendRealEmail(to: string, subject: string, text: string, html?: string) {
+  const user = process.env.GMAIL_USER;
+  const pass = process.env.GMAIL_PASS;
+  if (!user || !pass) {
+    console.log(`[Email Simulation] Real GMAIL_USER/GMAIL_PASS not configured. Simulated sending to ${to}. Subject: ${subject}`);
+    return false;
+  }
+  try {
+    const transporter = nodemailer.createTransport({
+      service: "gmail",
+      auth: {
+        user: user,
+        pass: pass,
+      },
+    });
+    const info = await transporter.sendMail({
+      from: `"${user}" <${user}>`,
+      to,
+      subject,
+      text,
+      html,
+    });
+    console.log(`[Email Success] Real email sent to ${to}. Message ID: ${info.messageId}`);
+    return true;
+  } catch (error) {
+    console.error(`[Email Error] Failed to send real email to ${to}:`, error);
+    return false;
+  }
+}
+
 // 13. Contact and Suggestion Form Submissions
-app.post("/api/contact/submit", (req, res) => {
+app.post("/api/contact/submit", async (req, res) => {
   const { nombre, correo, telefono, asunto, mensaje } = req.body;
   const db = loadDb();
   
@@ -2154,11 +3720,66 @@ app.post("/api/contact/submit", (req, res) => {
     "Formulario de Contacto", 
     `Se recibió formulario de contacto de ${nombre} (Asunto: '${asunto}') dirigido a mejiamarcosj4@gmail.com.`
   );
+
+  // Send real email to mejiamarcosj4@gmail.com
+  const emailSubject = `[PPVPA Contacto] Nuevo mensaje: ${asunto || 'Sin Asunto'}`;
+  const emailText = `Se ha recibido un nuevo mensaje de contacto en la página oficial del Politécnico:
+  
+Nombre: ${nombre}
+Correo electrónico: ${correo}
+Teléfono: ${telefono}
+Asunto: ${asunto}
+Fecha: ${new Date().toLocaleString()}
+
+Mensaje:
+${mensaje}
+`;
+
+  const emailHtml = `
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e0e0e0; border-radius: 10px; background-color: #fcfcfc;">
+      <h2 style="color: #5a2d1a; border-bottom: 2px solid #D4AF37; padding-bottom: 10px; text-transform: uppercase;">Nuevo Mensaje de Contacto</h2>
+      <p style="font-size: 14px; color: #555;">Se ha recibido un nuevo formulario de contacto en el sitio web del <strong>Politécnico Prof. Víctor Pascual Agüero</strong>:</p>
+      
+      <table style="width: 100%; border-collapse: collapse; margin: 20px 0; font-size: 13px;">
+        <tr style="background-color: #f2f2f2;">
+          <td style="padding: 10px; font-weight: bold; width: 150px;">Nombre:</td>
+          <td style="padding: 10px;">${nombre}</td>
+        </tr>
+        <tr>
+          <td style="padding: 10px; font-weight: bold;">Correo:</td>
+          <td style="padding: 10px;"><a href="mailto:${correo}">${correo}</a></td>
+        </tr>
+        <tr style="background-color: #f2f2f2;">
+          <td style="padding: 10px; font-weight: bold;">Teléfono:</td>
+          <td style="padding: 10px;">${telefono}</td>
+        </tr>
+        <tr>
+          <td style="padding: 10px; font-weight: bold;">Asunto:</td>
+          <td style="padding: 10px; font-weight: bold; color: #102A43;">${asunto}</td>
+        </tr>
+        <tr style="background-color: #f2f2f2;">
+          <td style="padding: 10px; font-weight: bold;">Fecha:</td>
+          <td style="padding: 10px;">${new Date().toLocaleString()}</td>
+        </tr>
+      </table>
+      
+      <div style="margin-top: 20px; padding: 15px; background-color: #fdfaf2; border-left: 4px solid #D4AF37; border-radius: 4px;">
+        <h4 style="margin: 0 0 10px 0; color: #5a2d1a;">Mensaje del Usuario:</h4>
+        <p style="margin: 0; font-size: 14px; line-height: 1.6; color: #333; white-space: pre-wrap;">${mensaje}</p>
+      </div>
+      
+      <div style="margin-top: 30px; text-align: center; font-size: 11px; color: #888; border-top: 1px solid #eee; padding-top: 15px;">
+        Sistema Automatizado de Notificaciones • PPVPA
+      </div>
+    </div>
+  `;
+
+  sendRealEmail("mejiamarcosj4@gmail.com", emailSubject, emailText, emailHtml);
   
   res.json({ success: true, submission });
 });
 
-app.post("/api/suggestions/submit", (req, res) => {
+app.post("/api/suggestions/submit", async (req, res) => {
   const { mensaje } = req.body;
   const db = loadDb();
   
@@ -2181,6 +3802,45 @@ app.post("/api/suggestions/submit", (req, res) => {
     "Buzón de Sugerencias", 
     `Sugerencia virtual depositada con éxito y direccionada a mejiamarcosj4@gmail.com.`
   );
+
+  // Send real email to mejiamarcosj4@gmail.com
+  const emailSubject = `[PPVPA Buzón] Nueva sugerencia anónima`;
+  const emailText = `Se ha recibido una nueva sugerencia en el Buzón Virtual:
+  
+Fecha: ${new Date().toLocaleString()}
+
+Mensaje:
+${mensaje}
+`;
+
+  const emailHtml = `
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e0e0e0; border-radius: 10px; background-color: #fcfcfc;">
+      <h2 style="color: #102A43; border-bottom: 2px solid #D4AF37; padding-bottom: 10px; text-transform: uppercase;">Nueva Sugerencia en Buzón Virtual</h2>
+      <p style="font-size: 14px; color: #555;">Se ha depositado un nuevo aporte/sugerencia anónima en el sitio web del <strong>Politécnico Prof. Víctor Pascual Agüero</strong>:</p>
+      
+      <table style="width: 100%; border-collapse: collapse; margin: 20px 0; font-size: 13px;">
+        <tr style="background-color: #f2f2f2;">
+          <td style="padding: 10px; font-weight: bold; width: 150px;">Emisor:</td>
+          <td style="padding: 10px; font-style: italic; color: #666;">Anónimo (Comunidad Estudiantil / Padres)</td>
+        </tr>
+        <tr>
+          <td style="padding: 10px; font-weight: bold;">Fecha:</td>
+          <td style="padding: 10px;">${new Date().toLocaleString()}</td>
+        </tr>
+      </table>
+      
+      <div style="margin-top: 20px; padding: 15px; background-color: #f0f4f8; border-left: 4px solid #102A43; border-radius: 4px;">
+        <h4 style="margin: 0 0 10px 0; color: #102A43;">Sugerencia Depositada:</h4>
+        <p style="margin: 0; font-size: 14px; line-height: 1.6; color: #333; white-space: pre-wrap;">${mensaje}</p>
+      </div>
+      
+      <div style="margin-top: 30px; text-align: center; font-size: 11px; color: #888; border-top: 1px solid #eee; padding-top: 15px;">
+        Buzón Virtual Escolar • PPVPA
+      </div>
+    </div>
+  `;
+
+  sendRealEmail("mejiamarcosj4@gmail.com", emailSubject, emailText, emailHtml);
   
   res.json({ success: true, submission });
 });
@@ -2259,7 +3919,7 @@ app.get("/api/public-user-credential", (req, res) => {
   }
 
   const db = loadDb();
-  const user = db.users.find((u: any) => u.id === id);
+  const user = db.users.find((u: any) => u.id === id || u.qrValue === id);
   if (!user) {
     return res.status(404).json({ success: false, message: "Usuario no encontrado." });
   }
@@ -2279,14 +3939,6 @@ app.get("/api/public-user-credential", (req, res) => {
 
 // Serve frontend assets
 async function startServer() {
-  if (firestoreDb) {
-    try {
-      await syncFromFirestore();
-    } catch (err) {
-      console.error("Error during startup Firestore sync:", err);
-    }
-  }
-
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -2297,12 +3949,23 @@ async function startServer() {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath));
     app.get("*", (req, res) => {
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0");
+      res.setHeader("Pragma", "no-cache");
+      res.setHeader("Expires", "0");
       res.sendFile(path.join(distPath, "index.html"));
     });
   }
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
+    
+    // Perform startup sync in the background without blocking server boot
+    if (firestoreDb) {
+      console.log("Triggering background startup Firestore sync...");
+      syncFromFirestore().catch((err) => {
+        console.error("Error during startup Firestore sync:", err);
+      });
+    }
   });
 }
 

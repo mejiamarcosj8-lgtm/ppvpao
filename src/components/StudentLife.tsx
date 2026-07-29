@@ -116,17 +116,18 @@ export default function StudentLife() {
   };
 
   return (
-    <section id="vida-estudiantil" className="py-24 bg-neutral-50 dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 scroll-mt-10 transition-colors duration-300 overflow-hidden">
+    <section id="vida-estudiantil" className="py-28 bg-neutral-50 dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 scroll-mt-10 transition-colors duration-500 overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         
         {/* Header */}
-        <div className="text-center max-w-3xl mx-auto mb-16">
-          <span className="text-[#5A2D1A] dark:text-[#D4AF37] font-bold text-xs uppercase tracking-widest bg-[#5A2D1A]/5 dark:bg-[#D4AF37]/10 px-3 py-1.5 rounded-full inline-block">
+        <div className="text-center max-w-3xl mx-auto mb-20">
+          <span className="text-[#102A43] dark:text-neutral-300 font-bold text-xs uppercase tracking-widest bg-neutral-100 dark:bg-neutral-800 px-4 py-2 rounded-full inline-block">
             {info.title}
           </span>
-          <h2 className="font-display text-3xl sm:text-4xl font-bold mt-4 tracking-tight text-neutral-900 dark:text-white">
+          <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl font-extrabold mt-6 tracking-tight text-neutral-950 dark:text-white leading-tight">
             {info.subtitle}
           </h2>
+          <div className="w-12 h-1 bg-amber-400 mx-auto mt-6 rounded-full" />
         </div>
 
         {/* Grid of Student Life Cards */}
@@ -143,27 +144,27 @@ export default function StudentLife() {
               <motion.div 
                 key={el.id} 
                 variants={cardVariants}
-                whileHover={{ y: -6, transition: { duration: 0.3 } }}
-                className="bg-white dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 hover:border-[#5A2D1A]/20 dark:hover:border-[#D4AF37]/20 rounded-2xl p-8 shadow-sm hover:shadow-md transition-all duration-300 flex flex-col justify-between"
+                whileHover={{ y: -6, transition: { duration: 0.2 } }}
+                className="bg-white dark:bg-neutral-950 border border-neutral-200/50 dark:border-neutral-800/80 hover:border-amber-400/50 dark:hover:border-amber-400/50 rounded-3xl p-8 shadow-sm hover:shadow-lg transition-all duration-300 flex flex-col justify-between relative overflow-hidden group"
               >
                 <div>
                   <div className="flex items-center justify-between mb-6">
-                    <div className="bg-[#5A2D1A]/5 dark:bg-[#D4AF37]/10 p-3 rounded-xl text-[#5A2D1A] dark:text-[#D4AF37]">
+                    <div className="bg-[#102A43]/5 dark:bg-white/5 p-3 rounded-xl text-[#102A43] dark:text-amber-400 group-hover:scale-105 transition-transform">
                       <IconComponent className="h-6 w-6" />
                     </div>
-                    <span className="text-[10px] font-bold uppercase tracking-widest text-[#D4AF37] bg-[#D4AF37]/10 px-2.5 py-1 rounded-full">
+                    <span className="text-[10px] font-bold uppercase tracking-widest text-amber-500 bg-amber-500/10 px-3 py-1 rounded-full">
                       {el.category}
                     </span>
                   </div>
-                  <h3 className="font-display font-bold text-lg text-neutral-800 dark:text-white mb-3">{el.title}</h3>
+                  <h3 className="font-display font-bold text-lg text-neutral-850 dark:text-white mb-3 group-hover:text-amber-500 dark:group-hover:text-amber-400 transition-colors">{el.title}</h3>
                   <p className="text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed font-light line-clamp-4">{el.description}</p>
                 </div>
                 
                 {/* Action button */}
-                <div className="border-t border-neutral-50 dark:border-neutral-800 pt-5 mt-6 flex items-center justify-between">
+                <div className="border-t border-neutral-100 dark:border-neutral-800/80 pt-5 mt-6 flex items-center justify-between">
                   <button 
                     onClick={() => setSelectedActivity(el)}
-                    className="text-[11px] font-semibold text-[#102A43] dark:text-[#D4AF37] hover:text-[#243B53] dark:hover:text-[#e4c057] transition-colors cursor-pointer inline-flex items-center bg-transparent border-none p-0"
+                    className="text-[11px] font-bold uppercase tracking-wider text-[#102A43] dark:text-amber-400 hover:text-amber-500 dark:hover:text-amber-300 transition-colors cursor-pointer inline-flex items-center bg-transparent border-none p-0"
                   >
                     Ver más información &rarr;
                   </button>
@@ -178,20 +179,20 @@ export default function StudentLife() {
           initial={{ opacity: 0, y: 30 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, margin: "-100px" }}
-          transition={{ duration: 0.6 }}
-          className="mt-16 bg-[#102A43] text-white rounded-3xl p-8 md:p-12 border-b-4 border-white/20 shadow-lg relative overflow-hidden"
+          transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
+          className="mt-24 bg-[#102A43] dark:bg-neutral-950 text-white rounded-3xl p-8 md:p-12 border border-neutral-800 shadow-xl relative overflow-hidden"
         >
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.08),transparent)] pointer-events-none" />
           <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-8">
             <div className="space-y-4 max-w-2xl text-left">
-              <span className="text-white/80 font-bold text-xs uppercase tracking-widest">{info.patrioticTitle}</span>
-              <h3 className="font-display text-2xl font-bold tracking-tight">{info.patrioticTitle}</h3>
-              <p className="text-xs text-neutral-300 leading-relaxed font-light">
+              <span className="text-amber-400 font-bold text-xs uppercase tracking-widest">{info.patrioticTitle}</span>
+              <h3 className="font-display text-2xl md:text-3xl font-extrabold tracking-tight">{info.patrioticTitle}</h3>
+              <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed font-light">
                 {info.patrioticDesc}
               </p>
             </div>
             <div className="bg-white/5 border border-white/10 rounded-2xl p-6 text-center w-full md:w-auto shrink-0 backdrop-blur-sm">
-              <span className="text-[10px] uppercase tracking-widest text-white/80 font-semibold block">Próxima Conmemoración</span>
+              <span className="text-[10px] uppercase tracking-widest text-amber-400 font-bold block">Próxima Conmemoración</span>
               <span className="text-lg font-bold block mt-2 text-white">{info.nextEventTitle}</span>
               <span className="text-xs text-neutral-300 block mt-1">{info.nextEventDate}</span>
             </div>
@@ -209,18 +210,19 @@ export default function StudentLife() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setSelectedActivity(null)}
-              className="absolute inset-0 bg-neutral-950/70 backdrop-blur-sm"
+              className="absolute inset-0 bg-neutral-950/75 backdrop-blur-sm"
             />
             
             <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+              initial={{ opacity: 0, scale: 0.95, y: 25 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
+              exit={{ opacity: 0, scale: 0.95, y: 25 }}
+              transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
               className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-3xl max-w-2xl w-full max-h-[85vh] overflow-y-auto shadow-2xl relative text-left z-10"
             >
               <button 
                 onClick={() => setSelectedActivity(null)}
-                className="absolute top-4 right-4 p-2 bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white rounded-full transition-colors z-10"
+                className="absolute top-4 right-4 p-2.5 bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white rounded-full transition-colors z-10 cursor-pointer"
                 aria-label="Cerrar modal"
               >
                 <X className="h-4 w-4" />
@@ -234,12 +236,12 @@ export default function StudentLife() {
                   className="w-full h-full object-cover"
                   referrerPolicy="no-referrer"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-neutral-950/80 to-transparent" />
+                <div className="absolute inset-0 bg-gradient-to-t from-neutral-950/90 to-transparent" />
                 <div className="absolute bottom-6 left-6 right-6">
-                  <span className="text-[10px] font-bold uppercase tracking-widest text-white bg-[#102A43] px-2.5 py-1 rounded-full border border-white/20">
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-neutral-900 bg-amber-400 px-3 py-1 rounded-full">
                     {selectedActivity.category}
                   </span>
-                  <h3 className="font-display font-bold text-2xl text-white mt-2 leading-tight">
+                  <h3 className="font-display font-bold text-2xl text-white mt-3 leading-tight">
                     {selectedActivity.title}
                   </h3>
                 </div>
@@ -248,7 +250,7 @@ export default function StudentLife() {
               {/* Modal Body */}
               <div className="p-8 space-y-6">
                 <div className="space-y-4">
-                  <p className="text-sm text-neutral-600 dark:text-neutral-300 leading-relaxed">
+                  <p className="text-sm lg:text-base text-neutral-600 dark:text-neutral-300 leading-relaxed font-light">
                     {selectedActivity.description}
                   </p>
                   <p className="text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed font-light">
@@ -256,14 +258,14 @@ export default function StudentLife() {
                   </p>
                 </div>
 
-                <div className="bg-neutral-50 dark:bg-neutral-800/50 p-4 rounded-2xl flex items-center justify-between border border-neutral-100 dark:border-neutral-800">
+                <div className="bg-neutral-50 dark:bg-neutral-850 p-5 rounded-2xl flex items-center justify-between border border-neutral-150 dark:border-neutral-800">
                   <div className="flex items-center space-x-3 text-xs text-neutral-500 dark:text-neutral-400">
-                    <Users className="h-5 w-5 text-[#102A43]" />
-                    <span>Dirigido a todos los niveles</span>
+                    <Users className="h-5 w-5 text-amber-500" />
+                    <span className="font-medium">Dirigido a todos los niveles académicos</span>
                   </div>
                   <button 
                     onClick={() => setSelectedActivity(null)}
-                    className="bg-[#102A43] hover:bg-[#243B53] text-white text-xs font-bold uppercase tracking-wider px-5 py-2.5 rounded-xl transition-all"
+                    className="bg-[#102A43] hover:bg-[#183d61] dark:bg-neutral-800 dark:hover:bg-neutral-700 text-white text-xs font-bold uppercase tracking-wider px-6 py-3 rounded-xl transition-all shadow-sm cursor-pointer"
                   >
                     Entendido
                   </button>

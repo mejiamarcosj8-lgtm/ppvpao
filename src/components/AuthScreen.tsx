@@ -4,8 +4,10 @@
  */
 
 import React, { useState } from 'react';
-import { ArrowLeft, Key, User, ShieldAlert, ArrowRight, BookOpen } from 'lucide-react';
+import { ArrowLeft, Key, User, ShieldAlert, ArrowRight, BookOpen, Eye, EyeOff } from 'lucide-react';
 import { User as UserType, UserRole } from '../types';
+// @ts-ignore
+import logoPPVPA from '../assets/images/logo_ppvpa_1783806650263.jpg';
 
 interface AuthScreenProps {
   onBackToWeb: () => void;
@@ -16,6 +18,7 @@ interface AuthScreenProps {
 export default function AuthScreen({ onBackToWeb, onLoginSuccess, initialRole }: AuthScreenProps) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -71,8 +74,13 @@ export default function AuthScreen({ onBackToWeb, onLoginSuccess, initialRole }:
         </button>
 
         <div className="flex items-center justify-center space-x-3">
-          <div className="bg-[#D4AF37] p-2.5 rounded-xl shadow-md">
-            <BookOpen className="h-6 w-6 text-[#5A2D1A]" />
+          <div className="bg-white p-0.5 rounded-xl shadow-md flex items-center justify-center border border-neutral-700">
+            <img 
+              src={logoPPVPA} 
+              alt="Politécnico Prof. Víctor Pascual Agüero" 
+              className="h-10 w-10 object-contain rounded-xl select-none" 
+              referrerPolicy="no-referrer"
+            />
           </div>
           <div>
             <h2 className="font-display font-bold text-xl tracking-tight leading-none">PORTAL ACADÉMICO</h2>
@@ -121,13 +129,20 @@ export default function AuthScreen({ onBackToWeb, onLoginSuccess, initialRole }:
                   <Key className="h-4 w-4" />
                 </div>
                 <input
-                  type="password"
+                  type={showPassword ? "text" : "password"}
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full bg-neutral-900 border border-neutral-800 focus:border-[#D4AF37] rounded-xl pl-10 pr-3 py-3 text-xs text-white focus:outline-none focus:ring-0 transition-colors"
+                  className="w-full bg-neutral-900 border border-neutral-800 focus:border-[#D4AF37] rounded-xl pl-10 pr-10 py-3 text-xs text-white focus:outline-none focus:ring-0 transition-colors"
                   placeholder="Introduzca su contraseña..."
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-neutral-500 hover:text-neutral-300 transition-colors focus:outline-none"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
               </div>
             </div>
 

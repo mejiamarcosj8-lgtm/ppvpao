@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { 
   IdCard, Printer, Download, Upload, Plus, Trash2, Save, Undo, 
   Search, Check, Sparkles, Sliders, Palette, Eye, Layout, FileText, 
-  BookOpen, CheckSquare, Square, RefreshCcw, Image as ImageIcon
+  BookOpen, CheckSquare, Square, RefreshCcw, Image as ImageIcon, FileCode
 } from 'lucide-react';
 import { getUserPhoto } from '../lib/avatars';
 
@@ -20,6 +20,7 @@ interface User {
   cursoId?: string;
   password?: string;
   especialidad?: string;
+  qrValue?: string;
 }
 
 interface Course {
@@ -108,6 +109,29 @@ export default function IdCardConsole({ currentUser, users, courses, showNotific
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const printSheetRef = useRef<HTMLDivElement>(null);
+
+  const [logoBase64, setLogoBase64] = useState<string>('');
+
+  useEffect(() => {
+    // Convert the static logo image to base64 so it can be fully embedded inside downloaded HTML/Word files
+    fetch(logoPpvpa)
+      .then(res => {
+        if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
+        return res.blob();
+      })
+      .then(blob => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (typeof reader.result === 'string') {
+            setLogoBase64(reader.result);
+          }
+        };
+        reader.readAsDataURL(blob);
+      })
+      .catch(err => {
+        console.error('Error converting logo to base64:', err);
+      });
+  }, []);
 
   // Load templates on mount
   const fetchTemplates = () => {
@@ -277,6 +301,524 @@ export default function IdCardConsole({ currentUser, users, courses, showNotific
     }
   };
 
+  const getAbsolutePhotoUrl = (photo?: string, role?: string) => {
+    const url = getUserPhoto(photo || '', role || 'estudiante');
+    if (url.startsWith('http') || url.startsWith('data:')) {
+      return url;
+    }
+    return window.location.origin + url;
+  };
+
+  const getAbsoluteLogoUrl = () => {
+    if (logoBase64) {
+      return logoBase64;
+    }
+    return logoPpvpa.startsWith('http') || logoPpvpa.startsWith('data:')
+      ? logoPpvpa
+      : window.location.origin + logoPpvpa;
+  };
+
+  const renderCardHtml = (user: User, isWord: boolean = false) => {
+    const photoUrl = getAbsolutePhotoUrl(user.fotografia, user.role);
+    const logoUrl = getAbsoluteLogoUrl();
+    const verificationUrl = `${window.location.origin}/?id=${user.qrValue || user.id}`;
+    const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(verificationUrl)}`;
+    const courseName = getCourseName(user);
+    const username = getAutomaticUsername(user.nombreCompleto);
+    const tel = user.telefono || '809-555-0199';
+    const roleText = roleMap[user.role] || user.role;
+
+    if (activeTemplate && activeTemplate.imagenFondo) {
+      const bgUrl = activeTemplate.imagenFondo.startsWith('http') || activeTemplate.imagenFondo.startsWith('data:')
+        ? activeTemplate.imagenFondo
+        : window.location.origin + activeTemplate.imagenFondo;
+
+      const photoX = activeTemplate.coords?.photoX ?? 8;
+      const photoY = activeTemplate.coords?.photoY ?? 30;
+      const photoW = activeTemplate.coords?.photoW ?? 26;
+      const photoH = activeTemplate.coords?.photoH ?? 38;
+
+      const nameX = activeTemplate.coords?.nameX ?? 38;
+      const nameY = activeTemplate.coords?.nameY ?? 40;
+
+      const courseX = activeTemplate.coords?.courseX ?? 38;
+      const courseY = activeTemplate.coords?.courseY ?? 54;
+
+      const usernameX = activeTemplate.coords?.usernameX ?? 38;
+      const usernameY = activeTemplate.coords?.usernameY ?? 68;
+
+      const qrX = activeTemplate.coords?.qrX ?? 75;
+      const qrY = activeTemplate.coords?.qrY ?? 30;
+      const qrW = activeTemplate.coords?.qrSize ?? 18;
+      const qrH = qrW * 1.5;
+
+      const customTextColor = activeTemplate.textColor ?? '#5A2D1A';
+      const customAccentColor = activeTemplate.accentColor ?? '#D4AF37';
+
+      if (isWord) {
+        return `
+          <div style="width:320px;height:200px;position:relative;background-color:#FFFFFF;border:1px solid #CCCCCC;border-radius:12px;font-family:Arial,sans-serif;overflow:hidden;">
+            <div style="position:absolute;left:${photoX}%;top:${photoY}%;width:${photoW}%;height:${photoH}%;border:2px solid ${customAccentColor};border-radius:6px;overflow:hidden;background-color:#FFFFFF;">
+              <img src="${photoUrl}" style="width:100%;height:100%;object-fit:cover;" />
+            </div>
+            <div style="position:absolute;left:${nameX}%;top:${nameY}%;color:${customTextColor};font-size:11px;font-weight:bold;">
+              <span style="font-size:8px;display:block;opacity:0.6;text-transform:uppercase;">Nombre:</span>
+              <span>${user.nombreCompleto}</span>
+            </div>
+            <div style="position:absolute;left:${courseX}%;top:${courseY}%;color:${customTextColor};font-size:10px;font-weight:bold;">
+              <span style="font-size:8px;display:block;opacity:0.6;text-transform:uppercase;">Curso/Especialidad:</span>
+              <span>${courseName}</span>
+            </div>
+            <div style="position:absolute;left:${usernameX}%;top:${usernameY}%;color:${customTextColor};font-size:9px;font-family:monospace;">
+              <span style="font-size:7.5px;display:block;opacity:0.6;text-transform:uppercase;font-family:Arial,sans-serif;">Usuario:</span>
+              <span>${username}</span>
+            </div>
+            <div style="position:absolute;left:${qrX}%;top:${qrY}%;width:${qrW}%;height:${qrH}%;background-color:#FFFFFF;padding:2px;border:1px solid #CCCCCC;border-radius:4px;">
+              <img src="${qrCodeUrl}" style="width:100%;height:100%;" />
+            </div>
+          </div>
+        `;
+      }
+
+      return `
+        <div style="width:320px;height:200px;position:relative;background-image:url('${bgUrl}');background-size:cover;background-position:center;background-color:#FFFFFF;border:1.5px solid #E5E7EB;border-radius:16px;box-shadow:0 10px 15px -3px rgba(0,0,0,0.1);font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;overflow:hidden;-webkit-print-color-adjust:exact;print-color-adjust:exact;">
+          <div style="position:absolute;left:${photoX}%;top:${photoY}%;width:${photoW}%;height:${photoH}%;border:2px solid ${customAccentColor};border-radius:10px;overflow:hidden;background-color:#FFFFFF;box-shadow:0 4px 6px -1px rgba(0,0,0,0.1);">
+            <img src="${photoUrl}" style="width:100%;height:100%;object-fit:cover;" />
+          </div>
+          <div style="position:absolute;left:${nameX}%;top:${nameY}%;color:${customTextColor};font-size:11px;font-weight:bold;text-align:left;line-height:1.2;">
+            <span style="font-size:8px;font-weight:600;display:block;opacity:0.6;text-transform:uppercase;margin-bottom:1px;">Nombre:</span>
+            <span>${user.nombreCompleto}</span>
+          </div>
+          <div style="position:absolute;left:${courseX}%;top:${courseY}%;color:${customTextColor};font-size:10px;font-weight:bold;text-align:left;line-height:1.2;">
+            <span style="font-size:8px;font-weight:600;display:block;opacity:0.6;text-transform:uppercase;margin-bottom:1px;">Curso/Especialidad:</span>
+            <span>${courseName}</span>
+          </div>
+          <div style="position:absolute;left:${usernameX}%;top:${usernameY}%;color:${customTextColor};font-size:9px;font-family:monospace;text-align:left;line-height:1.2;">
+            <span style="font-size:7.5px;font-weight:600;display:block;opacity:0.6;text-transform:uppercase;margin-bottom:1px;font-family:sans-serif;">Usuario:</span>
+            <span>${username}</span>
+          </div>
+          <div style="position:absolute;left:${qrX}%;top:${qrY}%;width:${qrW}%;height:${qrH}%;background-color:#FFFFFF;padding:4px;border:1px solid #E5E7EB;border-radius:8px;box-shadow:0 1px 2px rgba(0,0,0,0.05);display:flex;align-items:center;justify-content:center;max-width:65px;max-height:65px;">
+            <img src="${qrCodeUrl}" style="width:100%;height:100%;object-fit:contain;" />
+          </div>
+        </div>
+      `;
+    }
+
+    if (isWord) {
+      return `
+        <table border="0" cellpadding="0" cellspacing="0" style="width:320px;height:200px;background-color:#FFFFFF;border:1px solid #CCCCCC;border-radius:12px;font-family:Arial,sans-serif;overflow:hidden;">
+          <tr>
+            <td colspan="2" style="height:100px;background-color:#0D9488;padding:10px;vertical-align:top;">
+              <table border="0" cellpadding="0" cellspacing="0" width="100%">
+                <tr>
+                  <td style="color:#FFFFFF;font-weight:bold;font-size:12px;line-height:1.2;">
+                    CARNET DE<br/><span style="font-size:15px;font-weight:900;">IDENTIFICACIÓN</span>
+                  </td>
+                  <td align="right" style="vertical-align:top;">
+                    <img src="${logoUrl}" style="width:24px;height:24px;" /><br/>
+                    <span style="font-size:5px;font-weight:bold;color:#FFFFFF;">PPVPA</span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td style="width:100px;padding:10px;vertical-align:top;">
+              <img src="${photoUrl}" style="width:80px;height:80px;border:3px solid #FFFFFF;border-radius:50%;margin-top:-40px;" />
+              <div style="margin-top:10px;text-align:center;">
+                <img src="${qrCodeUrl}" style="width:50px;height:50px;" />
+              </div>
+            </td>
+            <td style="padding:10px;vertical-align:top;font-size:9px;color:#333333;line-height:1.4;">
+              <span style="font-weight:bold;color:#666666;">Nombre:</span><br/>
+              <span style="font-size:10px;font-weight:bold;color:#111111;">${user.nombreCompleto}</span><br/>
+              <span style="font-weight:bold;color:#666666;">Rol:</span><br/>
+              <span style="font-weight:bold;color:#0D9488;text-transform:capitalize;">${roleText}</span><br/>
+              <span style="font-weight:bold;color:#666666;">Usuario:</span><br/>
+              <span style="font-family:monospace;font-weight:bold;">${username}</span><br/>
+              <span style="font-weight:bold;color:#666666;">Teléfono:</span><br/>
+              <span>${tel}</span>
+            </td>
+          </tr>
+        </table>
+      `;
+    }
+
+    return `
+      <div style="width:320px;height:200px;position:relative;background-color:#FFFFFF;border:1.5px solid #E5E7EB;border-radius:16px;box-shadow:0 10px 15px -3px rgba(0,0,0,0.1);font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;-webkit-print-color-adjust:exact;print-color-adjust:exact;">
+        <div style="position:absolute;top:0;left:0;right:0;height:100px;background:linear-gradient(to right, #0D9488, #1E3A8A);overflow:hidden;">
+          <svg style="position:absolute;inset:0;width:100%;height:100%;" viewBox="0 0 320 100" preserveAspectRatio="none">
+            <polygon points="0,0 64,0 32,32" fill="#0D9488" opacity="0.85" />
+            <polygon points="64,0 128,0 96,32" fill="#0F766E" opacity="0.9" />
+            <polygon points="128,0 192,0 160,32" fill="#115E59" opacity="0.95" />
+            <polygon points="192,0 256,0 224,32" fill="#1E3A8A" opacity="0.9" />
+            <polygon points="256,0 320,0 288,32" fill="#172554" opacity="0.95" />
+            <polygon points="0,0 0,48 32,32" fill="#00B48F" opacity="0.8" />
+            <polygon points="0,48 64,48 32,32" fill="#0D9488" opacity="0.9" />
+            <polygon points="64,48 128,48 96,32" fill="#115E59" opacity="0.85" />
+            <polygon points="128,48 192,48 160,32" fill="#1D4ED8" opacity="0.8" />
+            <polygon points="192,48 256,48 224,32" fill="#1E40AF" opacity="0.95" />
+            <polygon points="256,48 320,48 288,32" fill="#1E3A8A" opacity="0.9" />
+          </svg>
+        </div>
+        <div style="position:absolute;top:0;right:0;width:136px;height:38px;background-color:#FFFFFF;border-bottom-left-radius:12px;display:flex;align-items:center;padding:2px 6px;border-left:1px solid #E5E7EB;border-bottom:1px solid #E5E7EB;box-shadow:0 1px 2px rgba(0,0,0,0.05);z-index:10;">
+          <img src="${logoUrl}" style="width:24px;height:24px;margin-right:6px;" />
+          <div style="text-align:left;display:flex;flex-direction:column;line-height:1;">
+            <span style="font-size:5px;font-weight:800;color:#1F2937;">POLITÉCNICO PROF.</span>
+            <span style="font-size:5.5px;font-weight:800;color:#0D9488;">VÍCTOR PASCUAL</span>
+            <span style="font-size:5.5px;font-weight:800;color:#1F2937;">AGÜERO</span>
+          </div>
+        </div>
+        <div style="position:absolute;left:114px;top:36px;text-align:left;z-index:10;line-height:1;">
+          <span style="font-size:8px;font-weight:500;letter-spacing:1px;color:#CCFBF1;text-transform:uppercase;">CARNET DE</span>
+          <span style="font-size:14px;font-weight:800;color:#FFFFFF;text-transform:uppercase;margin-top:2px;display:block;">IDENTIFICACIÓN</span>
+        </div>
+        <div style="position:absolute;left:20px;top:15px;width:80px;height:80px;border-radius:50%;border:3px solid #FFFFFF;box-shadow:0 4px 6px -1px rgba(0,0,0,0.1);overflow:hidden;background-color:#F3F4F6;z-index:20;">
+          <img src="${photoUrl}" style="width:100%;height:100%;object-fit:cover;" />
+        </div>
+        <div style="flex:1;"></div>
+        <div style="position:absolute;left:30px;top:110px;width:60px;height:60px;background-color:#FFFFFF;border-radius:8px;padding:4px;border:1px solid #F3F4F6;box-shadow:0 1px 2px rgba(0,0,0,0.05);z-index:20;display:flex;align-items:center;justify-content:center;">
+          <img src="${qrCodeUrl}" style="width:100%;height:100%;object-fit:contain;" />
+        </div>
+        <div style="position:absolute;left:114px;top:106px;width:188px;text-align:left;z-index:10;">
+          <table border="0" cellpadding="0" cellspacing="0" style="width:100%;font-size:9px;color:#374151;border-collapse:collapse;">
+            <tr style="height:15px;">
+              <td style="font-weight:bold;color:#9CA3AF;width:45px;">Nombre</td>
+              <td style="color:#9CA3AF;width:8px;">:</td>
+              <td style="font-weight:800;color:#111827;font-size:${user.nombreCompleto.length > 20 ? '8.5px' : '9.5px'};">${user.nombreCompleto}</td>
+            </tr>
+            <tr style="height:15px;">
+              <td style="font-weight:bold;color:#9CA3AF;">Rol</td>
+              <td style="color:#9CA3AF;">:</td>
+              <td style="font-weight:bold;color:#0F766E;text-transform:capitalize;">${roleText}</td>
+            </tr>
+            <tr style="height:15px;">
+              <td style="font-weight:bold;color:#9CA3AF;">Usuario</td>
+              <td style="color:#9CA3AF;">:</td>
+              <td style="font-family:monospace;font-weight:bold;color:#1F2937;">${username}</td>
+            </tr>
+            <tr style="height:15px;">
+              <td style="font-weight:bold;color:#9CA3AF;">Teléfono</td>
+              <td style="color:#9CA3AF;">:</td>
+              <td style="font-weight:bold;color:#1F2937;">${tel}</td>
+            </tr>
+          </table>
+        </div>
+        <div style="position:absolute;bottom:0;left:0;right:0;height:6px;background:linear-gradient(to right, #10B981, #0D9488);z-index:20;"></div>
+      </div>
+    `;
+  };
+
+  const handleExportSingleHtml = (user: User) => {
+    const cardHtml = renderCardHtml(user);
+    const fullPageHtml = `
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Carnet Escolar - ${user.nombreCompleto}</title>
+  <style>
+    body {
+      background-color: #f3f4f6;
+      margin: 0;
+      padding: 40px 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }
+    .container {
+      background-color: white;
+      padding: 30px;
+      border-radius: 20px;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+    }
+    .btn-print {
+      background-color: #5A2D1A;
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      font-weight: bold;
+      font-size: 13px;
+      border-radius: 10px;
+      cursor: pointer;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      transition: background-color 0.2s;
+    }
+    .btn-print:hover {
+      background-color: #723c25;
+    }
+    @media print {
+      body {
+        background-color: white !important;
+        padding: 0 !important;
+        margin: 0 !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      .container {
+        box-shadow: none !important;
+        padding: 0 !important;
+        border-radius: 0 !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="no-print" style="text-align: center; margin-bottom: 10px;">
+      <h2 style="margin: 0 0 5px 0; color: #5A2D1A;">Carnet Oficial Generado</h2>
+      <p style="margin: 0 0 15px 0; font-size: 12px; color: #666;">Abra este archivo y presione el botón para imprimir o guardar como PDF.</p>
+      <button onclick="window.print()" class="btn-print">🖨️ Imprimir Carnet</button>
+    </div>
+    ${cardHtml}
+  </div>
+</body>
+</html>
+    `;
+
+    const blob = new Blob([fullPageHtml], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Carnet_${user.nombreCompleto.replace(/\s+/g, '_')}.html`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    showNotification('¡Carnet exportado en HTML con éxito! Abra el archivo para imprimirlo o guardarlo.', 'success');
+  };
+
+  const handleExportSingleWord = (user: User) => {
+    const cardHtml = renderCardHtml(user, true);
+    const documentContent = `
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+  <head>
+    <meta charset="utf-8">
+    <title>Carnet Escolar - ${user.nombreCompleto}</title>
+    <!--[if gte mso 9]>
+    <xml>
+      <w:WordDocument>
+        <w:View>Print</w:View>
+        <w:Zoom>100</w:Zoom>
+      </w:WordDocument>
+    </xml>
+    <![endif]-->
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        padding: 20px;
+      }
+      .word-container {
+        width: 320px;
+        margin: 0 auto;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="word-container">
+      <h3 style="color: #5A2D1A; text-align: center; font-size: 14px;">POLITÉCNICO PROF. VÍCTOR PASCUAL AGÜERO</h3>
+      <p style="text-align: center; font-size: 10px; color: #666666; margin-top: -5px;">Credencial de Identificación Oficial</p>
+      <br/>
+      ${cardHtml}
+      <br/>
+      <p style="font-size: 8px; color: #999999; text-align: center;">Este carnet es un documento institucional válido para el acceso y registro automático en el centro educativo.</p>
+    </div>
+  </body>
+</html>
+    `;
+
+    const blob = new Blob(['\ufeff' + documentContent], { type: 'application/msword;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Carnet_${user.nombreCompleto.replace(/\s+/g, '_')}.doc`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    showNotification('¡Carnet exportado en Word (.doc) con éxito! Ábralo en Microsoft Word o Google Docs.', 'success');
+  };
+
+  const handleExportBatchHtml = () => {
+    if (selectedUsers.length === 0) return;
+    const cardsHtml = selectedUsers.map(user => `
+      <div style="border: 1px solid #CCCCCC; padding: 10px; background-color: #FFFFFF; border-radius: 16px;">
+        ${renderCardHtml(user)}
+      </div>
+    `).join('\n');
+
+    const fullPageHtml = `
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Plancha de Carnets Oficiales - PPVPA</title>
+  <style>
+    body {
+      background-color: #f3f4f6;
+      margin: 0;
+      padding: 40px 20px;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }
+    .header-bar {
+      max-width: 800px;
+      margin: 0 auto 30px auto;
+      background-color: white;
+      padding: 20px 30px;
+      border-radius: 16px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.05);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, 320px);
+      gap: 30px 40px;
+      justify-content: center;
+      max-width: 800px;
+      margin: 0 auto;
+    }
+    .btn-print {
+      background-color: #5A2D1A;
+      color: white;
+      border: none;
+      padding: 12px 24px;
+      font-weight: bold;
+      font-size: 13px;
+      border-radius: 10px;
+      cursor: pointer;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      box-shadow: 0 4px 6px rgba(90, 45, 26, 0.2);
+    }
+    .btn-print:hover {
+      background-color: #723c25;
+    }
+    @media print {
+      body {
+        background-color: white !important;
+        padding: 0 !important;
+        margin: 0 !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      .grid {
+        gap: 40px 50px !important;
+        padding-top: 1.5cm !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="header-bar no-print">
+    <div style="text-align: left;">
+      <h2 style="margin: 0 0 5px 0; color: #5A2D1A; font-size: 18px;">Plancha de Carnets para Plastificar</h2>
+      <p style="margin: 0; font-size: 11px; color: #666;">Configure la orientación en <b>Vertical</b>, tamaño <b>A4</b> o <b>Carta</b>, y active <b>"Imprimir imágenes de fondo"</b>.</p>
+    </div>
+    <button onclick="window.print()" class="btn-print">🖨️ Imprimir Plancha</button>
+  </div>
+  
+  <div class="grid">
+    ${cardsHtml}
+  </div>
+</body>
+</html>
+    `;
+
+    const blob = new Blob([fullPageHtml], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Plancha_Carnets_PPVPA_${selectedUsers.length}.html`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    showNotification('¡Plancha de carnets exportada en HTML con éxito!', 'success');
+  };
+
+  const handleExportBatchWord = () => {
+    if (selectedUsers.length === 0) return;
+    
+    let tableRowsHtml = '';
+    for (let i = 0; i < selectedUsers.length; i += 2) {
+      const user1 = selectedUsers[i];
+      const user2 = selectedUsers[i + 1];
+      
+      tableRowsHtml += `
+        <tr>
+          <td style="padding: 15px; vertical-align: top;">
+            ${renderCardHtml(user1, true)}
+          </td>
+          <td style="padding: 15px; vertical-align: top;">
+            ${user2 ? renderCardHtml(user2, true) : ''}
+          </td>
+        </tr>
+      `;
+    }
+
+    const documentContent = `
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+  <head>
+    <meta charset="utf-8">
+    <title>Acta de Carnets Oficiales - PPVPA</title>
+    <!--[if gte mso 9]>
+    <xml>
+      <w:WordDocument>
+        <w:View>Print</w:View>
+        <w:Zoom>100</w:Zoom>
+      </w:WordDocument>
+    </xml>
+    <![endif]-->
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        padding: 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <div style="max-width: 700px; margin: 0 auto; text-align: center;">
+      <h2 style="color: #5A2D1A; font-size: 16px; margin-bottom: 5px;">POLITÉCNICO PROFESOR VÍCTOR PASCUAL AGÜERO</h2>
+      <p style="font-size: 11px; color: #555555; margin-top: 0; margin-bottom: 20px;">Plancha de Credenciales Oficiales de Estudiantes y Personal</p>
+      
+      <table border="0" cellpadding="0" cellspacing="0" style="margin: 0 auto; border-collapse: collapse;">
+        ${tableRowsHtml}
+      </table>
+    </div>
+  </body>
+</html>
+    `;
+
+    const blob = new Blob(['\ufeff' + documentContent], { type: 'application/msword;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Plancha_Carnets_PPVPA_${selectedUsers.length}.doc`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    showNotification('¡Plancha de carnets exportada en Word (.doc) con éxito!', 'success');
+  };
+
   // Trigger Print Dialog
   const handlePrint = () => {
     window.print();
@@ -305,114 +847,130 @@ export default function IdCardConsole({ currentUser, users, courses, showNotific
 
   const activeTemplate = getActiveTemplate();
 
-  if (!isManagement) {
-    return (
-      <div className="space-y-6 font-sans text-neutral-100 max-w-4xl mx-auto">
-        {/* Banner */}
-        <div className="bg-neutral-900 border border-neutral-800/80 rounded-3xl p-6 sm:p-8 relative overflow-hidden">
-          <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
-            <IdCard className="w-40 h-40 text-[#D4AF37]" />
-          </div>
-          <div className="max-w-2xl space-y-2 relative animate-fade-in">
-            <span className="px-3 py-1 bg-[#5A2D1A]/50 border border-[#D4AF37]/30 text-[#D4AF37] text-[10px] font-bold uppercase tracking-widest rounded-full">
-              Credencial Digital Escolar
-            </span>
-            <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-              {currentUser.role === 'padre' ? 'Credencial de mis Hijos' : 'Mi Carnet Escolar Oficial'}
-            </h2>
-            <p className="text-xs text-neutral-400 font-light leading-relaxed">
-              Consulte su credencial oficial del Politécnico Víctor Pascual Agüero. Puede presentar el código QR en el lector del centro educativo o descargar/imprimir el carnet.
-            </p>
-          </div>
-        </div>
-
-        {/* Parent child switcher */}
-        {currentUser.role === 'padre' && currentUser.estudiantesVinculadosIds && currentUser.estudiantesVinculadosIds.length > 1 && (
-          <div className="bg-neutral-900/40 p-4 rounded-2xl border border-neutral-800/80 flex flex-col sm:flex-row items-center justify-between gap-4">
-            <span className="text-xs font-semibold text-neutral-400">Seleccionar credencial del hijo(a):</span>
-            <div className="flex gap-2 flex-wrap justify-center">
-              {currentUser.estudiantesVinculadosIds.map(childId => {
-                const child = users.find(u => u.id === childId);
-                if (!child) return null;
-                const active = previewUser?.id === childId;
-                return (
-                  <button
-                    key={childId}
-                    onClick={() => setPreviewUser(child)}
-                    className={`px-4 py-2 text-xs font-bold rounded-xl border transition-all ${
-                      active 
-                        ? 'bg-[#5A2D1A] border-[#D4AF37]/40 text-white shadow-md' 
-                        : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-white'
-                    }`}
-                  >
-                    {child.nombreCompleto}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* Single Card Workspace */}
-        <div className="bg-neutral-900/60 border border-neutral-800/80 p-6 sm:p-10 rounded-2xl flex flex-col items-center justify-center space-y-8 animate-fade-in">
-          {previewUser ? (
-            <div className="flex flex-col md:flex-row gap-8 items-center justify-center w-full max-w-2xl">
-              {/* Responsive Container to prevent overflow on ultra small devices */}
-              <div className="relative overflow-visible p-2 shrink-0 w-full max-w-[340px] flex justify-center">
-                <span className="absolute -top-3 left-1/2 -translate-x-1/2 sm:left-6 sm:translate-x-0 bg-[#5A2D1A] border border-[#D4AF37]/40 text-[#D4AF37] font-mono text-[9px] font-bold px-2.5 py-1 rounded-full z-10 shadow-md uppercase tracking-wider">
-                  CREDENCIAL OFICIAL
-                </span>
-                <div className="transform scale-[0.85] xs:scale-[0.9] sm:scale-100 origin-center transition-transform">
-                  <IdCardRenderer user={previewUser} template={activeTemplate} courseName={getCourseName(previewUser)} />
-                </div>
-              </div>
-
-              {/* Informational Guidelines & Action button */}
-              <div className="space-y-5 text-left flex-1 min-w-0 w-full">
-                <div className="space-y-2">
-                  <h4 className="text-sm font-bold text-white uppercase tracking-wider font-mono">Detalles de Credencial</h4>
-                  <div className="space-y-2 text-xs text-neutral-400 font-light border-t border-neutral-800/60 pt-2">
-                    <p><strong className="text-neutral-300">Identidad:</strong> {previewUser.nombreCompleto}</p>
-                    <p><strong className="text-neutral-300">Rol:</strong> <span className="capitalize">{roleMap[previewUser.role] || previewUser.role}</span></p>
-                    <p><strong className="text-neutral-300">Especialidad/Curso:</strong> {getCourseName(previewUser)}</p>
-                    <p><strong className="text-neutral-300">Usuario Digital:</strong> <span className="font-mono bg-neutral-950 px-1.5 py-0.5 rounded border border-neutral-800 text-[#D4AF37] font-bold">{getAutomaticUsername(previewUser.nombreCompleto)}</span></p>
-                  </div>
-                </div>
-
-                <div className="p-4 bg-neutral-950 rounded-xl border border-neutral-800/60 space-y-1">
-                  <div className="text-[10px] font-bold text-[#D4AF37] uppercase font-mono tracking-wider">Código QR de Escaneo</div>
-                  <p className="text-[10px] text-neutral-400 leading-normal font-light">
-                    Presente este carnet digital en el lector de la entrada del centro educativo para registrar su asistencia automática, o escanéelo para verificar su estatus.
-                  </p>
-                </div>
-
-                <button
-                  onClick={handlePrint}
-                  className="w-full py-3 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-neutral-950 font-bold text-xs rounded-xl shadow-md transition-all duration-300 hover:scale-[1.01] active:scale-[0.99] flex items-center justify-center gap-2"
-                >
-                  <Printer className="w-4.5 h-4.5" />
-                  <span>Imprimir o Guardar PDF</span>
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="text-center py-20 text-neutral-500 text-xs font-light">
-              No se pudo cargar la credencial. Por favor, contacte a administración.
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6 font-sans text-neutral-100">
-      
-      {/* Tab Header Banner */}
-      <div className="bg-neutral-900 border border-neutral-800/80 rounded-3xl p-6 sm:p-8 relative overflow-hidden">
-        <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
-          <IdCard className="w-40 h-40 text-[#D4AF37]" />
-        </div>
+      <div className="no-print space-y-6">
+        {!isManagement ? (
+          <div className="space-y-6 max-w-4xl mx-auto">
+            {/* Banner */}
+            <div className="bg-neutral-900 border border-neutral-800/80 rounded-3xl p-6 sm:p-8 relative overflow-hidden">
+              <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
+                <IdCard className="w-40 h-40 text-[#D4AF37]" />
+              </div>
+              <div className="max-w-2xl space-y-2 relative animate-fade-in">
+                <span className="px-3 py-1 bg-[#5A2D1A]/50 border border-[#D4AF37]/30 text-[#D4AF37] text-[10px] font-bold uppercase tracking-widest rounded-full">
+                  Credencial Digital Escolar
+                </span>
+                <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+                  {currentUser.role === 'padre' ? 'Credencial de mis Hijos' : 'Mi Carnet Escolar Oficial'}
+                </h2>
+                <p className="text-xs text-neutral-400 font-light leading-relaxed">
+                  Consulte su credencial oficial del Politécnico Profesor Víctor Pascual Agüero. Puede presentar el código QR en el lector del centro educativo o descargar/imprimir el carnet.
+                </p>
+              </div>
+            </div>
+
+            {/* Parent child switcher */}
+            {currentUser.role === 'padre' && currentUser.estudiantesVinculadosIds && currentUser.estudiantesVinculadosIds.length > 1 && (
+              <div className="bg-neutral-900/40 p-4 rounded-2xl border border-neutral-800/80 flex flex-col sm:flex-row items-center justify-between gap-4">
+                <span className="text-xs font-semibold text-neutral-400">Seleccionar credencial del hijo(a):</span>
+                <div className="flex gap-2 flex-wrap justify-center">
+                  {currentUser.estudiantesVinculadosIds.map(childId => {
+                    const child = users.find(u => u.id === childId);
+                    if (!child) return null;
+                    const active = previewUser?.id === childId;
+                    return (
+                      <button
+                        key={childId}
+                        onClick={() => setPreviewUser(child)}
+                        className={`px-4 py-2 text-xs font-bold rounded-xl border transition-all ${
+                          active 
+                            ? 'bg-[#5A2D1A] border-[#D4AF37]/40 text-white shadow-md' 
+                            : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-white'
+                        }`}
+                      >
+                        {child.nombreCompleto}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Single Card Workspace */}
+            <div className="bg-neutral-900/60 border border-neutral-800/80 p-6 sm:p-10 rounded-2xl flex flex-col items-center justify-center space-y-8 animate-fade-in">
+              {previewUser ? (
+                <div className="flex flex-col md:flex-row gap-8 items-center justify-center w-full max-w-2xl">
+                  {/* Responsive Container to prevent overflow on ultra small devices */}
+                  <div className="relative overflow-visible p-2 shrink-0 w-full max-w-[340px] flex justify-center">
+                    <span className="absolute -top-3 left-1/2 -translate-x-1/2 sm:left-6 sm:translate-x-0 bg-[#5A2D1A] border border-[#D4AF37]/40 text-[#D4AF37] font-mono text-[9px] font-bold px-2.5 py-1 rounded-full z-10 shadow-md uppercase tracking-wider">
+                      CREDENCIAL OFICIAL
+                    </span>
+                    <div className="transform scale-[0.85] xs:scale-[0.9] sm:scale-100 origin-center transition-transform">
+                      <IdCardRenderer user={previewUser} template={activeTemplate} courseName={getCourseName(previewUser)} />
+                    </div>
+                  </div>
+
+                  {/* Informational Guidelines & Action button */}
+                  <div className="space-y-5 text-left flex-1 min-w-0 w-full">
+                    <div className="space-y-2">
+                      <h4 className="text-sm font-bold text-white uppercase tracking-wider font-mono">Detalles de Credencial</h4>
+                      <div className="space-y-2 text-xs text-neutral-400 font-light border-t border-neutral-800/60 pt-2">
+                        <p><strong className="text-neutral-300">Identidad:</strong> {previewUser.nombreCompleto}</p>
+                        <p><strong className="text-neutral-300">Rol:</strong> <span className="capitalize">{roleMap[previewUser.role] || previewUser.role}</span></p>
+                        <p><strong className="text-neutral-300">Especialidad/Curso:</strong> {getCourseName(previewUser)}</p>
+                        <p><strong className="text-neutral-300">Usuario Digital:</strong> <span className="font-mono bg-neutral-950 px-1.5 py-0.5 rounded border border-neutral-800 text-[#D4AF37] font-bold">{getAutomaticUsername(previewUser.nombreCompleto)}</span></p>
+                      </div>
+                    </div>
+
+                    <div className="p-4 bg-neutral-950 rounded-xl border border-neutral-800/60 space-y-1">
+                      <div className="text-[10px] font-bold text-[#D4AF37] uppercase font-mono tracking-wider">Código QR de Escaneo</div>
+                      <p className="text-[10px] text-neutral-400 leading-normal font-light">
+                        Presente este carnet digital en el lector de la entrada del centro educativo para registrar su asistencia automática, o escanéelo para verificar su estatus.
+                      </p>
+                    </div>
+
+                    <button
+                      onClick={handlePrint}
+                      className="w-full py-3 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-neutral-950 font-bold text-xs rounded-xl shadow-md transition-all duration-300 hover:scale-[1.01] active:scale-[0.99] flex items-center justify-center gap-2"
+                    >
+                      <Printer className="w-4.5 h-4.5" />
+                      <span>Imprimir o Guardar PDF</span>
+                    </button>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        onClick={() => handleExportSingleHtml(previewUser)}
+                        className="py-2.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 font-semibold text-[10px] uppercase tracking-wider rounded-xl transition-all flex items-center justify-center gap-1.5"
+                      >
+                        <FileCode className="w-3.5 h-3.5 text-blue-400" />
+                        <span>Exportar HTML</span>
+                      </button>
+                      <button
+                        onClick={() => handleExportSingleWord(previewUser)}
+                        className="py-2.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 font-semibold text-[10px] uppercase tracking-wider rounded-xl transition-all flex items-center justify-center gap-1.5"
+                      >
+                        <FileText className="w-3.5 h-3.5 text-indigo-400" />
+                        <span>Exportar Word</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="text-center py-20 text-neutral-500 text-xs font-light">
+                  No se pudo cargar la credencial. Por favor, contacte a administración.
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-6">
+            
+            {/* Tab Header Banner */}
+            <div className="bg-neutral-900 border border-neutral-800/80 rounded-3xl p-6 sm:p-8 relative overflow-hidden">
+              <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
+                <IdCard className="w-40 h-40 text-[#D4AF37]" />
+              </div>
         <div className="max-w-2xl space-y-2 relative">
           <span className="px-3 py-1 bg-[#5A2D1A]/50 border border-[#D4AF37]/30 text-[#D4AF37] text-[10px] font-bold uppercase tracking-widest rounded-full">
             Consola del Administrador
@@ -698,6 +1256,23 @@ export default function IdCardConsole({ currentUser, users, courses, showNotific
                       <Printer className="w-4.5 h-4.5" />
                       <span>Imprimir Carnet Actual</span>
                     </button>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        onClick={() => handleExportSingleHtml(previewUser)}
+                        className="py-2.5 bg-neutral-950 hover:bg-neutral-900 border border-neutral-800 text-neutral-300 font-semibold text-[10px] uppercase tracking-wider rounded-xl transition-all flex items-center justify-center gap-1.5"
+                      >
+                        <FileCode className="w-3.5 h-3.5 text-blue-400" />
+                        <span>Exportar HTML</span>
+                      </button>
+                      <button
+                        onClick={() => handleExportSingleWord(previewUser)}
+                        className="py-2.5 bg-neutral-950 hover:bg-neutral-900 border border-neutral-800 text-neutral-300 font-semibold text-[10px] uppercase tracking-wider rounded-xl transition-all flex items-center justify-center gap-1.5"
+                      >
+                        <FileText className="w-3.5 h-3.5 text-indigo-400" />
+                        <span>Exportar Word</span>
+                      </button>
+                    </div>
                   </div>
 
                 </div>
@@ -724,7 +1299,7 @@ export default function IdCardConsole({ currentUser, users, courses, showNotific
                     Los carnets seleccionados se ordenarán en una cuadrícula lista para impresión A4, recorte y plastificación.
                   </p>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button
                     onClick={handlePrint}
                     disabled={selectedUsers.length === 0}
@@ -732,6 +1307,22 @@ export default function IdCardConsole({ currentUser, users, courses, showNotific
                   >
                     <Printer className="w-4 h-4" />
                     <span>Imprimir Acta (PDF)</span>
+                  </button>
+                  <button
+                    onClick={handleExportBatchHtml}
+                    disabled={selectedUsers.length === 0}
+                    className="px-4 py-2 bg-neutral-900 hover:bg-neutral-800 text-blue-400 font-bold text-xs rounded-xl border border-neutral-800 shadow-md transition-all flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <FileCode className="w-4 h-4" />
+                    <span>Exportar Plancha (HTML)</span>
+                  </button>
+                  <button
+                    onClick={handleExportBatchWord}
+                    disabled={selectedUsers.length === 0}
+                    className="px-4 py-2 bg-neutral-900 hover:bg-neutral-800 text-indigo-400 font-bold text-xs rounded-xl border border-neutral-800 shadow-md transition-all flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <FileText className="w-4 h-4" />
+                    <span>Exportar Plancha (Word)</span>
                   </button>
                 </div>
               </div>
@@ -1097,7 +1688,10 @@ export default function IdCardConsole({ currentUser, users, courses, showNotific
             </div>
           )}
 
-        </div>
+          </div>
+          </div>
+          </div>
+        )}
       </div>
 
       {/* HIDDEN PRINT PORTAL FOR EXTREMELY PRECISION BROWSER PRINT LAYOUT */}
@@ -1158,7 +1752,7 @@ interface IdCardRendererProps {
 
 function IdCardRenderer({ user, template, courseName }: IdCardRendererProps) {
   // Generate public scan link pointing to verified credentials view
-  const verificationUrl = `${window.location.origin}/?id=${user.id}`;
+  const verificationUrl = `${window.location.origin}/?id=${user.qrValue || user.id}`;
   const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(verificationUrl)}`;
 
   // Default coordinate variables

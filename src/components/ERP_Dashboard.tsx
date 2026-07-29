@@ -6,24 +6,32 @@
 import React, { useState, useEffect } from 'react';
 import { 
   LogOut, User, Settings, Users, BookOpen, GraduationCap, 
-  Calendar, Award, ClipboardCheck, FileText, CheckCircle, 
+  Calendar, Award, ClipboardCheck, FileText, CheckCircle, CheckCircle2, 
   Plus, Edit, Trash, RotateCcw, AlertCircle, Save, Send, Sparkles, Bell, Volume2,
-  Cpu, Upload, Download, ArrowLeft, BarChart, History, Eye,
-  Newspaper, FolderOpen, Search, Check, X, ChevronRight, Laptop, BarChart3, IdCard, Printer
+  Cpu, Upload, Download, ArrowLeft, BarChart, History, Eye, EyeOff,
+  Newspaper, FolderOpen, Search, Check, X, ChevronRight, ChevronDown, Laptop, BarChart3, IdCard, Printer
 } from 'lucide-react';
 import { 
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, 
   CartesianGrid, Tooltip, BarChart as RechartsBarChart, Bar, Legend 
 } from 'recharts';
-import { User as UserType, Course, Subject, Grade, Attendance, Task, NewsItem, AuditLog, SystemConfig, Observation, Citation, ObservationImportance } from '../types';
+import { User as UserType, Course, Subject, Grade, Attendance, Task, NewsItem, AuditLog, SystemConfig, Observation, Citation, ObservationImportance, Company, Pasantia, SalidaOptativa } from '../types';
+import { OFFICIAL_ACADEMIC_SUBJECT_NAMES, NATURAL_SCIENCE_AREAS, OFFICIAL_TECHNICAL_SUBJECTS, getGradeLevelFromCourseName, isTechnicalSubject } from '../lib/academicCatalog';
+import { Briefcase, Clock, QrCode, UserCheck, Play, Pause, AlertTriangle } from 'lucide-react';
 import AttendanceReportView from './AttendanceReportView';
 import ReportCardView from './ReportCardView';
 import StudentMeritView from './StudentMeritView';
 import DisciplineReportView from './DisciplineReportView';
 import IdCardConsole from './IdCardConsole';
 import { getUserPhoto, getDefaultAvatarForRole } from '../lib/avatars';
+import { Html5Qrcode } from 'html5-qrcode';
+import { CompanyQrImage } from './CompanyQrImage';
+import QRCode from 'qrcode';
 // @ts-ignore
 import logoDuarte from '../assets/images/logo_ppvpa_1783806650263.jpg';
+// @ts-ignore
+import logoCupula from '../assets/images/logo_cupula_1783655502703.jpg';
+import { autoFormatCourseName, getCourseFullName, getCourseTechnicalFamily, getCourseSectionCode } from '../utils/courseUtils';
 
 export const COMPETENCIAS = [
   { id: 1, key: 'comp1', label: 'Competencia Comunicativa' },
@@ -73,7 +81,9 @@ export const isSubjectNameMatch = (name1: string, name2: string): boolean => {
 };
 
 export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: ERPDashboardProps) {
-  const [activeTab, setActiveTab] = useState<string>('home');
+  const [activeTab, setActiveTab] = useState<string>(
+    currentUser && (currentUser as any).isCompanySupervisor ? 'centro-trabajo' : 'home'
+  );
   const [sysConfig, setSysConfig] = useState<SystemConfig | null>(null);
   
   // Database local states (synced from API)
@@ -87,6 +97,62 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
   const [observations, setObservations] = useState<Observation[]>([]);
   const [citations, setCitations] = useState<Citation[]>([]);
   const [comunicaciones, setComunicaciones] = useState<any[]>([]);
+  const [companies, setCompanies] = useState<Company[]>([]);
+  const [pasantias, setPasantias] = useState<Pasantia[]>([]);
+  const [newCompanyForm, setNewCompanyForm] = useState({ nombre: '', direccion: '', contactoNombre: '', contactoTelefono: '', contactoCorreo: '', minHorasRequeridas: '360' });
+  const [studentSearchInCompanyCreate, setStudentSearchInCompanyCreate] = useState('');
+  const [selectedStudentsForNewCompany, setSelectedStudentsForNewCompany] = useState<string[]>([]);
+  const [createdCompanyInfo, setCreatedCompanyInfo] = useState<Company | null>(null);
+  const [assignForm, setAssignForm] = useState({ empresaId: '', estudianteId: '' });
+  const [simulatedHours, setSimulatedHours] = useState('4');
+  const [viewingCompanyQr, setViewingCompanyQr] = useState<Company | null>(null);
+  const [scannedCode, setScannedCode] = useState('');
+  const [scanningActive, setScanningActive] = useState(false);
+  const [isCameraActive, setIsCameraActive] = useState(false);
+  const [cameraError, setCameraError] = useState('');
+
+  useEffect(() => {
+    let html5QrCode: Html5Qrcode | null = null;
+    if (isCameraActive) {
+      setCameraError('');
+      const startScanner = async () => {
+        try {
+          html5QrCode = new Html5Qrcode("qr-reader-el");
+          await html5QrCode.start(
+            { facingMode: "environment" },
+            {
+              fps: 10,
+              qrbox: { width: 220, height: 220 }
+            },
+            (decodedText) => {
+              handleScanQr(decodedText);
+              html5QrCode?.stop().then(() => {
+                setIsCameraActive(false);
+              }).catch(err => console.error("Error stopping scanner:", err));
+            },
+            () => {}
+          );
+        } catch (err: any) {
+          console.error("Camera access failed:", err);
+          setCameraError("No se pudo iniciar la cámara. Asegúrese de otorgar permisos de cámara en su navegador o de no tener otra pestaña usándola.");
+        }
+      };
+
+      const timer = setTimeout(() => {
+        startScanner();
+      }, 300);
+
+      return () => {
+        clearTimeout(timer);
+        if (html5QrCode && html5QrCode.isScanning) {
+          html5QrCode.stop().catch(err => console.error("Error cleaning up scanner:", err));
+        }
+      };
+    }
+  }, [isCameraActive]);
+
+  const [companySearchQuery, setCompanySearchQuery] = useState('');
+  const [pasantiaSearchQuery, setPasantiaSearchQuery] = useState('');
   const [liveAlert, setLiveAlert] = useState<{ id: string; titulo: string; mensaje: string; fecha: string; remitente: string } | null>(null);
 
   // Selected Student for Parent View
@@ -102,7 +168,7 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
   const [pushSubscriptionActive, setPushSubscriptionActive] = useState<boolean>(false);
 
   // Firestore database states
-  const [firestoreStatus, setFirestoreStatus] = useState<{ enabled: boolean; projectId?: string; databaseId?: string; error?: string } | null>(null);
+  const [firestoreStatus, setFirestoreStatus] = useState<{ enabled: boolean; projectId?: string; databaseId?: string; error?: string; hasPendingSync?: boolean; quotaExceeded?: boolean } | null>(null);
   const [isSyncingFirestore, setIsSyncingFirestore] = useState<boolean>(false);
   const [firestoreSyncError, setFirestoreSyncError] = useState<string | null>(null);
 
@@ -115,21 +181,75 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
 
   // Form Editing States (Administración)
   const [showUserModal, setShowUserModal] = useState(false);
+
+  React.useEffect(() => {
+    if (showUserModal) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      const mainEl = document.getElementById('erp-main-content');
+      if (mainEl) mainEl.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [showUserModal]);
+
   const [userForm, setUserForm] = useState<Partial<UserType>>({
     username: '', nombreCompleto: '', role: 'estudiante', correo: '', telefono: '', 
     especialidad: '', cursoId: '', seccion: '', matricula: '', tutor: '', sexo: 'Masculino',
     password: '', fotografia: ''
   });
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState<boolean>(false);
+  const usernameTimeoutRef = React.useRef<any>(null);
+
+  const generateAutoUsername = (fullName: string): string => {
+    if (!fullName) return '';
+    const cleanName = fullName.trim();
+    const parts = cleanName.split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return '';
+    if (parts.length === 1) return parts[0].toLowerCase();
+    
+    const firstInitial = parts[0].charAt(0).toLowerCase();
+    const lastPart = parts[parts.length - 1].toLowerCase();
+    
+    const normalized = `${firstInitial}.${lastPart}`
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9.]/g, "");
+      
+    return normalized;
+  };
+
+  const handleNombreCompletoChange = (val: string) => {
+    setUserForm(prev => ({ ...prev, nombreCompleto: val }));
+    
+    if (usernameTimeoutRef.current) {
+      clearTimeout(usernameTimeoutRef.current);
+    }
+    
+    usernameTimeoutRef.current = setTimeout(() => {
+      const autoUsername = generateAutoUsername(val);
+      if (autoUsername) {
+        setUserForm(prev => ({ ...prev, username: autoUsername, password: autoUsername }));
+      }
+    }, 2000);
+  };
 
   // Course Management states (Admin)
   const [selectedAdminCourseId, setSelectedAdminCourseId] = useState<string | null>(null);
   const [showCourseModal, setShowCourseModal] = useState<boolean>(false);
-  const [courseForm, setCourseForm] = useState<{ nombre: string; activo: boolean }>({ nombre: '', activo: true });
+  const [courseForm, setCourseForm] = useState<{ nombre: string; activo: boolean; salidaOptativa: SalidaOptativa; familiaTecnica: string }>({
+    nombre: '',
+    activo: true,
+    salidaOptativa: 'sin_tecnica',
+    familiaTecnica: ''
+  });
   const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
   const [showAddStudentsModal, setShowAddStudentsModal] = useState<boolean>(false);
   const [courseStudentSearch, setCourseStudentSearch] = useState<string>('');
   const [unassignedStudentSearch, setUnassignedStudentSearch] = useState<string>('');
+  const [userSearchQuery, setUserSearchQuery] = useState<string>('');
+  const [userSortOrder, setUserSortOrder] = useState<'default' | 'alphabetical'>('default');
+  const [userRoleFilter, setUserRoleFilter] = useState<'all' | 'estudiante' | 'docente' | 'director' | 'padre'>('all');
+  const [userCourseFilter, setUserCourseFilter] = useState<string>('all');
+  const [userSpecialtyFilter, setUserSpecialtyFilter] = useState<string>('all');
   const [selectedUnassignedStudentIds, setSelectedUnassignedStudentIds] = useState<string[]>([]);
 
   // Course view for Docente
@@ -161,7 +281,7 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
 
   // New task state (Docente)
   const [taskForm, setTaskForm] = useState({
-    titulo: '', descripcion: '', materiaId: '', cursoId: '', seccion: 'A', fechaEntrega: ''
+    titulo: '', descripcion: '', materiaId: '', cursoId: '', seccion: 'A', fechaEntrega: '', horaSello: '23:59', plazoExtra: '0', familia: ''
   });
 
   // Simulated file upload state (Estudiante)
@@ -204,6 +324,8 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
   const [webContent, setWebContent] = useState<any>(null);
   const [webLoading, setWebLoading] = useState<boolean>(true);
   const [webSubTab, setWebSubTab] = useState<'hero' | 'about' | 'studentLife' | 'governance' | 'admissions' | 'attachments'>('hero');
+  const [showSchoolYearModal, setShowSchoolYearModal] = useState<boolean>(false);
+  const [schoolYearInput, setSchoolYearInput] = useState<string>('');
 
   // Custom confirmation and prompt dialog modal state
   const [customModal, setCustomModal] = useState<{
@@ -302,10 +424,18 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
     // Fetch DB collections
     syncData();
 
-    // Sincronización automática de fondo cada 5 segundos para actualización en tiempo real (excluye landing web para no pisar cambios)
-    const intervalId = setInterval(() => {
-      syncData(true);
-    }, 5000);
+    // Consultar el estado de sincronización de Firebase cada 15 segundos para mantener la advertencia al día
+    const statusIntervalId = setInterval(() => {
+      fetch('/api/admin/db-status')
+        .then(res => {
+          if (!res.ok) return null;
+          const ct = res.headers.get('content-type');
+          if (ct && ct.includes('application/json')) return res.json();
+          return null;
+        })
+        .then(data => { if (data) setFirestoreStatus(data); })
+        .catch(err => console.error("Error fetching db status:", err));
+    }, 15000);
 
     // Deep Link URL Query Param check: If launched with /?tab=comunicaciones, automatically route the user
     if (typeof window !== 'undefined') {
@@ -318,7 +448,7 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
       }
     }
 
-    return () => clearInterval(intervalId);
+    return () => clearInterval(statusIntervalId);
   }, []);
 
   const subscribeUserToPush = async (reg?: ServiceWorkerRegistration) => {
@@ -469,6 +599,12 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
     eventSource.onmessage = (event) => {
       try {
         const payload = JSON.parse(event.data);
+        if (payload.type === 'db_update') {
+          console.log('[RealTime] Cambio en base de datos detectado, sincronizando colecciones...');
+          syncData();
+          return;
+        }
+        
         if (payload.type === 'notification') {
           const alertData = payload.data;
           
@@ -543,6 +679,8 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
     fetch('/api/observations').then(res => res.json()).then(setObservations);
     fetch('/api/citations').then(res => res.json()).then(setCitations);
     fetch('/api/comunicaciones').then(res => res.json()).then(setComunicaciones).catch(() => {});
+    fetch('/api/companies').then(res => res.json()).then(setCompanies).catch(() => {});
+    fetch('/api/pasantias').then(res => res.json()).then(setPasantias).catch(() => {});
     
     // Fetch Web CMS content only if not excluded (to prevent overwriting active edits)
     if (!excludeLanding) {
@@ -556,8 +694,13 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
 
     // Fetch Firestore connection status
     fetch('/api/admin/db-status')
-      .then(res => res.json())
-      .then(setFirestoreStatus)
+      .then(res => {
+        if (!res.ok) return null;
+        const ct = res.headers.get('content-type');
+        if (ct && ct.includes('application/json')) return res.json();
+        return null;
+      })
+      .then(data => { if (data) setFirestoreStatus(data); })
       .catch(err => console.error("Error fetching db status:", err));
   };
 
@@ -752,10 +895,15 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
       showNotification('Por favor ingrese el nombre del curso.', 'error');
       return;
     }
+    const formattedNombre = autoFormatCourseName(courseForm.nombre, courseForm.salidaOptativa);
+    const finalForm = {
+      ...courseForm,
+      nombre: formattedNombre
+    };
     const endpoint = editingCourseId ? '/api/courses/update' : '/api/courses/create';
     const payload = editingCourseId 
-      ? { modifier: currentUser.username, updatedCourse: { id: editingCourseId, ...courseForm } }
-      : { creator: currentUser.username, newCourse: courseForm };
+      ? { modifier: currentUser.username, updatedCourse: { id: editingCourseId, ...finalForm } }
+      : { creator: currentUser.username, newCourse: finalForm };
 
     fetch(endpoint, {
       method: 'POST',
@@ -768,7 +916,7 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
           syncData();
           setShowCourseModal(false);
           setEditingCourseId(null);
-          setCourseForm({ nombre: '', activo: true });
+          setCourseForm({ nombre: '', activo: true, salidaOptativa: 'sin_tecnica', familiaTecnica: '' });
           showNotification(editingCourseId ? 'Curso actualizado correctamente.' : 'Curso creado correctamente.', 'success');
         } else {
           showNotification('Error al guardar el curso.', 'error');
@@ -783,7 +931,9 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
     setEditingCourseId(course.id);
     setCourseForm({
       nombre: course.nombre,
-      activo: course.activo !== undefined ? course.activo : true
+      activo: course.activo !== undefined ? course.activo : true,
+      salidaOptativa: course.salidaOptativa || (course.familiaTecnica === 'Informatica' ? 'Informatica' : course.familiaTecnica === 'Comercio' ? 'Comercio' : 'sin_tecnica'),
+      familiaTecnica: course.familiaTecnica || (course.salidaOptativa === 'Informatica' ? 'Informatica' : course.salidaOptativa === 'Comercio' ? 'Comercio' : '')
     });
     setShowCourseModal(true);
   };
@@ -951,12 +1101,16 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
       .then(async (res) => {
         const data = await res.json();
         if (res.ok && data.success) {
-          const successMsgs = {
-            push: '¡Forzar Subida completada con éxito! Todos los datos locales se han guardado en la base de datos Firestore.',
-            pull: '¡Forzar Descarga completada con éxito! Los datos locales se han actualizado con los del servidor Firestore.',
-            auto: '¡Sincronización con Firestore exitosa! Todos los datos escolares han sido respaldados.'
-          };
-          showNotification(successMsgs[direction], 'success');
+          if (data.quotaExceeded) {
+            showNotification(data.warning || 'Límite de cuota gratuita de Firestore excedido. Sus datos están seguros en la base de datos local.', 'info');
+          } else {
+            const successMsgs = {
+              push: '¡Forzar Subida completada con éxito! Todos los datos locales se han guardado en la base de datos Firestore.',
+              pull: '¡Forzar Descarga completada con éxito! Los datos locales se han actualizado con los del servidor Firestore.',
+              auto: '¡Sincronización con Firestore exitosa! Todos los datos escolares han sido respaldados.'
+            };
+            showNotification(successMsgs[direction], 'success');
+          }
           syncData();
         } else {
           setFirestoreSyncError(data.error || 'Error de permisos o conexión al sincronizar con Firestore.');
@@ -1117,6 +1271,17 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
       comp4_p2: Number(editState.comp4_p2 !== undefined ? editState.comp4_p2 : (existingGrade?.comp4_p2 !== undefined ? existingGrade.comp4_p2 : (existingGrade?.p2 || 0))),
       comp4_p3: Number(editState.comp4_p3 !== undefined ? editState.comp4_p3 : (existingGrade?.comp4_p3 !== undefined ? existingGrade.comp4_p3 : (existingGrade?.p3 || 0))),
       comp4_p4: Number(editState.comp4_p4 !== undefined ? editState.comp4_p4 : (existingGrade?.comp4_p4 !== undefined ? existingGrade.comp4_p4 : (existingGrade?.p4 || 0))),
+
+      // Technical Subject RAs (Resultados de Aprendizaje)
+      resultadosAprendizaje: editState.resultadosAprendizaje || existingGrade?.resultadosAprendizaje || [],
+      ra1: editState.ra1 !== undefined ? editState.ra1 : existingGrade?.ra1,
+      ra2: editState.ra2 !== undefined ? editState.ra2 : existingGrade?.ra2,
+      ra3: editState.ra3 !== undefined ? editState.ra3 : existingGrade?.ra3,
+      ra4: editState.ra4 !== undefined ? editState.ra4 : existingGrade?.ra4,
+      ra5: editState.ra5 !== undefined ? editState.ra5 : existingGrade?.ra5,
+      ra6: editState.ra6 !== undefined ? editState.ra6 : existingGrade?.ra6,
+      ra7: editState.ra7 !== undefined ? editState.ra7 : existingGrade?.ra7,
+      ra8: editState.ra8 !== undefined ? editState.ra8 : existingGrade?.ra8,
     };
 
     fetch('/api/grades/update', {
@@ -1173,9 +1338,150 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
         if (data.success) {
           showNotification('Tarea asignada correctamente.', 'success');
           syncData();
-          setTaskForm({ titulo: '', descripcion: '', materiaId: '', cursoId: '', seccion: 'A', fechaEntrega: '' });
+          setTaskForm({ titulo: '', descripcion: '', materiaId: '', cursoId: '', seccion: 'A', fechaEntrega: '', horaSello: '23:59', plazoExtra: '0', familia: '' });
         }
       });
+  };
+
+  const isTaskSealed = (task: any) => {
+    if (!task.fechaEntrega) return false;
+    const horaSello = task.horaSello || "23:59";
+    const limitDateStr = `${task.fechaEntrega}T${horaSello}:00`;
+    const limitDate = new Date(limitDateStr);
+    if (isNaN(limitDate.getTime())) return false;
+    const extraHours = Number(task.plazoExtra) || 0;
+    const finalLimitDate = new Date(limitDate.getTime() + extraHours * 60 * 60 * 1000);
+    const currentDate = new Date();
+    return currentDate > finalLimitDate;
+  };
+
+  const handleDownloadActa = (task: any) => {
+    const taskCourse = courses.find(c => c.id === task.cursoId);
+    const courseStudents = users.filter(u => u.role === 'estudiante' && u.cursoId === task.cursoId);
+    
+    let rowsHtml = '';
+    courseStudents.forEach((student, idx) => {
+      const submission = task.entregas ? task.entregas.find((e: any) => e.estudianteId === student.id) : null;
+      const entregado = submission ? 'SÍ' : 'NO';
+      const calificacion = submission && submission.calificacion !== undefined ? `${submission.calificacion}/100` : (submission ? 'Pendiente' : '0/100 (No entregó)');
+      const comentario = submission && submission.comentario ? submission.comentario : 'Sin observaciones';
+      
+      rowsHtml += `
+        <tr style="border-bottom: 1px solid #ddd;">
+          <td style="padding: 10px; font-family: monospace;">${idx + 1}</td>
+          <td style="padding: 10px; font-weight: bold; font-family: sans-serif;">${student.nombreCompleto}</td>
+          <td style="padding: 10px; font-family: monospace;">${student.matricula || 'N/A'}</td>
+          <td style="padding: 10px; font-family: sans-serif; font-weight: bold; color: ${submission ? '#2e7d32' : '#c62828'};">${entregado}</td>
+          <td style="padding: 10px; font-family: monospace; font-weight: bold;">${calificacion}</td>
+          <td style="padding: 10px; font-family: sans-serif; font-size: 11px; color: #555;">${comentario}</td>
+        </tr>
+      `;
+    });
+    
+    const countEntregados = task.entregas ? task.entregas.length : 0;
+    const countNoEntregados = courseStudents.length - countEntregados;
+
+    const htmlContent = `
+      <!DOCTYPE html>
+      <html lang="es">
+      <head>
+        <meta charset="UTF-8">
+        <title>Acta de Calificaciones - ${task.titulo}</title>
+        <style>
+          body { font-family: Arial, sans-serif; margin: 40px; color: #333; }
+          .header { display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #5A2D1A; padding-bottom: 20px; margin-bottom: 30px; }
+          .title { text-align: right; }
+          .title h1 { margin: 0; font-size: 20px; color: #5A2D1A; }
+          .title p { margin: 5px 0 0 0; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #D4AF37; font-weight: bold; }
+          .metadata { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 30px; background-color: #fcf8f2; padding: 15px; border-radius: 8px; border: 1px solid #f0e2d3; }
+          .metadata p { margin: 0; font-size: 13px; line-height: 1.5; }
+          .metadata strong { color: #5A2D1A; }
+          table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+          th { background-color: #5A2D1A; color: white; text-align: left; padding: 12px 10px; font-size: 12px; text-transform: uppercase; }
+          .summary { margin-top: 35px; border-top: 1px solid #ccc; padding-top: 15px; display: flex; justify-content: space-between; font-size: 12px; color: #666; }
+          .signatures { margin-top: 60px; display: flex; justify-content: space-around; text-align: center; font-size: 13px; }
+          .sig-line { width: 200px; border-top: 1px solid #333; margin-top: 50px; padding-top: 5px; }
+          @media print {
+            body { margin: 20px; }
+            .no-print { display: none; }
+          }
+        </style>
+      </head>
+      <body>
+        <div class="header">
+          <div>
+            <h2 style="margin:0; color:#5A2D1A; font-size: 18px;">POLITÉCNICO PROF. VÍCTOR PASCUAL AGÜERO</h2>
+            <p style="margin:5px 0 0 0; font-size:12px; color:#555;">Acta Oficial de Entrega y Calificación de Tareas</p>
+          </div>
+          <div class="title">
+            <h1>ACTA DE CALIFICACIONES</h1>
+            <p>SISTEMA DE GESTIÓN EDUCATIVA ERP</p>
+          </div>
+        </div>
+
+        <div class="metadata">
+          <div>
+            <p><strong>Docente:</strong> ${task.docente || 'Profesor(a)'}</p>
+            <p><strong>Asignatura:</strong> ${task.materiaNombre || 'N/A'}</p>
+            <p><strong>Curso:</strong> ${taskCourse ? taskCourse.nombre : 'N/A'}</p>
+            <p><strong>Familia Académica:</strong> ${task.familia ? task.familia.toUpperCase() : 'COMÚN (GENERAL)'}</p>
+          </div>
+          <div>
+            <p><strong>Tarea:</strong> ${task.titulo}</p>
+            <p><strong>Fecha de Cierre:</strong> ${task.fechaEntrega} a las ${task.horaSello || '23:59'}</p>
+            <p><strong>Estudiantes Totales:</strong> ${courseStudents.length}</p>
+            <p><strong>Tasa de Entrega:</strong> ${countEntregados} de ${courseStudents.length} (${((countEntregados / Math.max(1, courseStudents.length)) * 100).toFixed(1)}%)</p>
+          </div>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 50px;">#</th>
+              <th>Estudiante</th>
+              <th>Matrícula</th>
+              <th style="width: 100px;">Entregó</th>
+              <th style="width: 120px;">Calificación</th>
+              <th>Observación / Comentario</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml}
+          </tbody>
+        </table>
+
+        <div class="summary">
+          <span>Estudiantes que Entregaron: <strong>${countEntregados}</strong></span>
+          <span>Estudiantes que No Entregaron: <strong>${countNoEntregados}</strong></span>
+          <span>Fecha de Generación del Acta: <strong>${new Date().toLocaleDateString('es-DO')} ${new Date().toLocaleTimeString('es-DO')}</strong></span>
+        </div>
+
+        <div class="signatures">
+          <div>
+            <div class="sig-line">Firma del Docente</div>
+          </div>
+          <div>
+            <div class="sig-line">Sello de Registro Académico</div>
+          </div>
+        </div>
+
+        <div class="no-print" style="margin-top: 40px; text-align: center;">
+          <button onclick="window.print()" style="background-color: #5A2D1A; color: white; border: none; padding: 10px 20px; font-weight: bold; border-radius: 5px; cursor: pointer;">Imprimir Acta / Guardar PDF</button>
+        </div>
+      </body>
+      </html>
+    `;
+    
+    const blob = new Blob([htmlContent], { type: 'text/html' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Acta_Calificaciones_${task.titulo.replace(/\s+/g, '_')}.html`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showNotification('Acta generada y descargada con éxito en HTML imprimible.', 'success');
   };
 
   // Student actions
@@ -1241,6 +1547,389 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
         setIsUploading(false);
       }
     }, 120);
+  };
+
+  const handleCreateCompany = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCompanyForm.nombre || !newCompanyForm.direccion) {
+      showNotification('Por favor complete los campos requeridos de la empresa.', 'error');
+      return;
+    }
+    fetch('/api/companies/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...newCompanyForm,
+        adminUser: currentUser.nombreCompleto,
+        estudianteIds: selectedStudentsForNewCompany
+      })
+    })
+      .then(res => res.json())
+      .then(data => {
+        if (data.success) {
+          showNotification(`Empresa '${data.company.nombre}' registrada con éxito.`, 'success');
+          setCreatedCompanyInfo(data.company);
+          setNewCompanyForm({ nombre: '', direccion: '', contactoNombre: '', contactoTelefono: '', contactoCorreo: '', minHorasRequeridas: '360' });
+          setSelectedStudentsForNewCompany([]);
+          setStudentSearchInCompanyCreate('');
+          syncData();
+        } else {
+          showNotification(data.message || 'Error al registrar la empresa.', 'error');
+        }
+      });
+  };
+
+  const handlePrintCompanyQr = async (comp: Company) => {
+    let qrDataUrl = '';
+    try {
+      qrDataUrl = await QRCode.toDataURL(comp.qrValue || `ppvpa-pasantia:${comp.id}`, {
+        errorCorrectionLevel: 'H',
+        margin: 1,
+        scale: 8,
+        color: {
+          dark: '#102a43',
+          light: '#ffffff'
+        }
+      });
+    } catch (err) {
+      console.error("Error generating printable QR:", err);
+      showNotification('Error al generar el código QR real.', 'error');
+      return;
+    }
+
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      showNotification('Por favor permita las ventanas emergentes para poder imprimir el código QR.', 'error');
+      return;
+    }
+    
+    const htmlContent = `
+      <!DOCTYPE html>
+      <html lang="es">
+      <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Código QR de Asistencia - ${comp.nombre}</title>
+        <style>
+          @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Space+Grotesk:wght@700&display=swap');
+          body {
+            font-family: 'Inter', sans-serif;
+            background-color: #ffffff;
+            color: #102a43;
+            margin: 0;
+            padding: 40px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            box-sizing: border-box;
+          }
+          .card {
+            border: 4px solid #102a43;
+            border-radius: 24px;
+            padding: 40px;
+            max-width: 500px;
+            width: 100%;
+            text-align: center;
+            box-shadow: 0 10px 25px rgba(16, 42, 67, 0.08);
+            position: relative;
+          }
+          .header {
+            border-bottom: 2px solid #eaeaea;
+            padding-bottom: 20px;
+            margin-bottom: 25px;
+          }
+          .title {
+            font-family: 'Space Grotesk', sans-serif;
+            font-size: 20px;
+            font-weight: 700;
+            margin: 0;
+            color: #5a2d1a;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+          }
+          .subtitle {
+            font-size: 11px;
+            color: #627d98;
+            margin-top: 5px;
+            text-transform: uppercase;
+            font-weight: 600;
+          }
+          .company-name {
+            font-size: 26px;
+            font-weight: 800;
+            color: #102a43;
+            margin: 15px 0 5px 0;
+          }
+          .qr-container {
+            background: #ffffff;
+            border: 2px solid #102a43;
+            border-radius: 20px;
+            padding: 20px;
+            display: inline-block;
+            margin: 20px 0;
+          }
+          .qr-image {
+            width: 240px;
+            height: 240px;
+            display: block;
+          }
+          .instructions {
+            font-size: 13px;
+            color: #486581;
+            line-height: 1.6;
+            margin: 15px 0;
+          }
+          .code-box {
+            background-color: #f0f4f8;
+            border-radius: 12px;
+            padding: 10px 15px;
+            font-family: monospace;
+            font-size: 14px;
+            font-weight: bold;
+            color: #102a43;
+            display: inline-block;
+            margin-top: 10px;
+          }
+          .footer {
+            margin-top: 30px;
+            font-size: 10px;
+            color: #9fb3c8;
+            font-weight: 500;
+          }
+          @media print {
+            body { padding: 0; }
+            .card { box-shadow: none; border: 3px solid #102a43; }
+            .no-print { display: none; }
+          }
+          .print-btn {
+            background-color: #5a2d1a;
+            color: #ffffff;
+            border: none;
+            padding: 12px 30px;
+            border-radius: 12px;
+            font-weight: bold;
+            font-size: 13px;
+            cursor: pointer;
+            margin-top: 25px;
+            box-shadow: 0 4px 10px rgba(90, 45, 26, 0.2);
+            transition: all 0.2s;
+          }
+          .print-btn:hover {
+            background-color: #7d4229;
+          }
+        </style>
+      </head>
+      <body>
+        <div class="card">
+          <div class="header">
+            <h1 class="title">Politécnico Prof. Víctor Pascual Agüero</h1>
+            <div class="subtitle">Módulo Control de Prácticas de 6to de Secundaria</div>
+          </div>
+          <div class="instructions">Escanea este código QR con el lector de la app del Politécnico al entrar o salir de tus labores.</div>
+          <div class="company-name">${comp.nombre}</div>
+          
+          <div class="qr-container">
+            <img class="qr-image" src="${qrDataUrl}" alt="Código QR de Asistencia" />
+          </div>
+          
+          <div>
+            <div class="subtitle">Valor del código QR:</div>
+            <div class="code-box">${comp.qrValue}</div>
+          </div>
+          
+          <button class="print-btn no-print" onclick="window.print()">Imprimir este Código</button>
+          
+          <div class="footer">Politécnico Prof. Víctor Pascual Agüero © ${new Date().getFullYear()} - Santo Domingo, RD</div>
+        </div>
+      </body>
+      </html>
+    `;
+    printWindow.document.write(htmlContent);
+    printWindow.document.close();
+  };
+
+  const handleAssignStudent = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!assignForm.empresaId || !assignForm.estudianteId) {
+      showNotification('Seleccione tanto una empresa como un estudiante.', 'error');
+      return;
+    }
+    fetch('/api/companies/assign-student', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        empresaId: assignForm.empresaId,
+        estudianteId: assignForm.estudianteId,
+        adminUser: currentUser.nombreCompleto
+      })
+    })
+      .then(res => res.json())
+      .then(data => {
+        if (data.success) {
+          showNotification('Estudiante asignado correctamente a la pasantía.', 'success');
+          setAssignForm({ empresaId: '', estudianteId: '' });
+          syncData();
+        } else {
+          showNotification(data.message || 'Error al asignar estudiante.', 'error');
+        }
+      });
+  };
+
+  const handleDeleteCompany = (id: string, nombre: string) => {
+    triggerConfirm(
+      'Eliminar Empresa Colaboradora',
+      `¿Está absolutamente seguro de que desea eliminar la empresa '${nombre}'? Esto cancelará todas las vinculaciones de prácticas activas para los estudiantes de esta empresa y eliminará su código QR. Esta acción no se puede deshacer.`,
+      () => {
+        fetch('/api/companies/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id,
+            adminUser: currentUser.nombreCompleto
+          })
+        })
+          .then(res => res.json())
+          .then(data => {
+            if (data.success) {
+              showNotification(`Empresa '${nombre}' eliminada con éxito.`, 'success');
+              if (viewingCompanyQr?.id === id) {
+                setViewingCompanyQr(null);
+              }
+              syncData();
+            } else {
+              showNotification(data.message || 'Error al eliminar la empresa.', 'error');
+            }
+          })
+          .catch(err => {
+            console.error('Error deleting company:', err);
+            showNotification('Error de conexión al eliminar la empresa.', 'error');
+          });
+      }
+    );
+  };
+
+  const handleRemoveLinkedStudent = (pasantiaId: string, estudianteNombre: string, empresaNombre: string) => {
+    triggerConfirm(
+      'Remover Estudiante Vinculado',
+      `¿Está seguro de que desea retirar a ${estudianteNombre} de sus prácticas en ${empresaNombre}? Se detendrán sus registros de asistencia y se removerá su vinculación activa.`,
+      () => {
+        fetch('/api/companies/remove-student', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            pasantiaId,
+            adminUser: currentUser.nombreCompleto
+          })
+        })
+          .then(res => res.json())
+          .then(data => {
+            if (data.success) {
+              showNotification(`Estudiante ${estudianteNombre} desvinculado con éxito.`, 'success');
+              syncData();
+            } else {
+              showNotification(data.message || 'Error al desvincular estudiante.', 'error');
+            }
+          })
+          .catch(err => {
+            console.error('Error removing student:', err);
+            showNotification('Error de conexión al desvincular estudiante.', 'error');
+          });
+      }
+    );
+  };
+
+  const handleSessionToggle = (pasantiaId: string, action: 'pause' | 'resume' | 'add-manual' | 'checkout', hours?: string) => {
+    fetch('/api/companies/session-toggle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        pasantiaId,
+        action,
+        simulatedHours: hours || 'real'
+      })
+    })
+      .then(res => res.json())
+      .then(data => {
+        if (data.success) {
+          showNotification(data.message || 'Sesión actualizada con éxito.', 'success');
+          syncData();
+        } else {
+          showNotification(data.message || 'Error al actualizar la sesión.', 'error');
+        }
+      });
+  };
+
+  const handleScanQr = (qrValue: string) => {
+    if (!qrValue) {
+      showNotification('Por favor ingrese o escanee un código QR válido.', 'error');
+      return;
+    }
+    setScanningActive(true);
+    // Simulate a brief 800ms camera autofocus/processing animation
+    setTimeout(() => {
+      fetch('/api/companies/scan-qr', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          qrValue,
+          estudianteId: currentUser.id
+        })
+      })
+        .then(res => res.json())
+        .then(data => {
+          setScanningActive(false);
+          if (data.success) {
+            showNotification(data.message || 'Asistencia de pasantía registrada.', 'success');
+            setScannedCode('');
+            syncData();
+          } else {
+            showNotification(data.message || 'Error de escaneo.', 'error');
+          }
+        })
+        .catch(() => {
+          setScanningActive(false);
+          showNotification('Fallo de conexión al registrar asistencia.', 'error');
+        });
+    }, 800);
+  };
+
+  const handlePauseAllCompanies = (empresaId: string) => {
+    fetch('/api/companies/pause-all', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        empresaId,
+        simulatedHours
+      })
+    })
+      .then(res => res.json())
+      .then(data => {
+        if (data.success) {
+          showNotification(data.message || 'Todas las sesiones activas han sido pausadas.', 'success');
+          syncData();
+        } else {
+          showNotification(data.message || 'Error al pausar sesiones.', 'error');
+        }
+      });
+  };
+
+  const handleResumeAllCompanies = (empresaId: string) => {
+    fetch('/api/companies/resume-all', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ empresaId })
+    })
+      .then(res => res.json())
+      .then(data => {
+        if (data.success) {
+          showNotification(data.message || 'Todas las sesiones pausadas han sido reanudadas.', 'success');
+          syncData();
+        } else {
+          showNotification(data.message || 'Error al reanudar sesiones.', 'error');
+        }
+      });
   };
 
   const handleDeleteTask = (taskId: string) => {
@@ -1754,18 +2443,311 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
   const studentAttendance = attendance.filter(a => a.estudianteId === activeStudentId);
   const studentTasks = tasks.filter(t => t.cursoId === activeStudent?.cursoId);
 
+  // Early return for external company supervisor to guarantee 100% view isolation
+  if (currentUser && (currentUser as any).isCompanySupervisor) {
+    const myCompany = companies.find(c => c.id === currentUser.companyId) || companies[0];
+    const myPasantias = myCompany ? pasantias.filter(p => p.empresaId === myCompany.id) : [];
+    const activeSessionsCount = myPasantias.filter(p => p.sessionState === 'checked_in').length;
+
+    return (
+      <div className="min-h-screen bg-neutral-950 text-neutral-100 flex flex-col font-sans relative">
+        {/* Notification Toast Component */}
+        {notification && (
+          <div className={`fixed top-6 right-4 left-4 sm:left-auto sm:right-6 z-[100] max-w-sm w-auto sm:w-full border-l-4 p-4 rounded-r-xl flex items-start space-x-3 shadow-2xl animate-fade-in ${
+            notification.type === 'error' 
+              ? 'bg-red-950 border-red-500 text-red-100' 
+              : 'bg-[#1A1A1A] border-[#D4AF37] text-neutral-100'
+          }`}>
+            <div className="flex-1">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">SISTEMA PPVPA</p>
+              <p className="text-xs mt-1 font-medium">{notification.message}</p>
+            </div>
+            <button onClick={() => setNotification(null)} className="text-neutral-400 hover:text-white transition-colors">
+              <span className="text-base font-bold">&times;</span>
+            </button>
+          </div>
+        )}
+
+        {/* Top Header Bar for Supervisors */}
+        <header className="bg-neutral-900 border-b border-neutral-800 px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="flex items-center space-x-3 self-start sm:self-center">
+            <img 
+              src={logoDuarte} 
+              alt="Politécnico Prof. Víctor Pascual Agüero Logo" 
+              className="h-10 w-10 object-contain rounded-lg shrink-0" 
+              referrerPolicy="no-referrer"
+            />
+            <div>
+              <h1 className="font-display font-bold text-sm tracking-tight leading-none text-white">SISTEMA PPVPA</h1>
+              <span className="text-[9px] text-[#D4AF37] uppercase tracking-widest font-bold">Portal del Supervisor de Prácticas</span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4 self-end sm:self-center">
+            {myCompany && (
+              <div className="bg-[#5A2D1A]/30 border border-[#D4AF37]/30 px-3.5 py-1.5 rounded-xl text-[11px] flex items-center space-x-2">
+                <span className="text-[#D4AF37] font-bold">● Supervisor Virtual</span>
+                <span className="text-neutral-500 font-mono">|</span>
+                <span className="text-neutral-200 font-semibold uppercase tracking-wide">
+                  {myCompany.nombre}
+                </span>
+              </div>
+            )}
+            
+            <button
+              onClick={onLogout}
+              className="flex items-center space-x-2 bg-neutral-800 hover:bg-red-950/40 text-red-400 font-bold text-xs uppercase tracking-wider px-4 py-2 rounded-xl transition-all border border-red-950/20 cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" />
+              <span>Cerrar Sesión</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Main Workspace */}
+        <main className="flex-1 p-6 md:p-10 max-w-7xl mx-auto w-full space-y-6">
+          {!myCompany ? (
+            <div className="bg-neutral-900 border border-neutral-800 p-8 rounded-2xl text-center space-y-3">
+              <AlertTriangle className="h-8 w-8 text-[#D4AF37] mx-auto animate-bounce" />
+              <h3 className="font-bold text-white text-sm">Empresa no encontrada</h3>
+              <p className="text-xs text-neutral-400 font-light max-w-md mx-auto">
+                Su usuario de supervisor no tiene una empresa asociada asignada en la base de datos de administración. Por favor contacte con soporte del Politécnico.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-6 text-left">
+              
+              <div className="border-b border-neutral-800 pb-5">
+                <h2 className="font-display text-xl font-bold text-white flex items-center space-x-2">
+                  <Briefcase className="h-5 w-5 text-[#D4AF37]" />
+                  <span>Control de Horas y Asistencia</span>
+                </h2>
+                <p className="text-xs text-neutral-500 mt-1 font-light">
+                  Monitoree y registre las horas de sus estudiantes asignados en tiempo real. Pause o reanude sus turnos según corresponda.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                
+                {/* Left Column: QR Code Assist & Global Actions */}
+                <div className="lg:col-span-4 space-y-6">
+                  {/* CSS QR representation */}
+                  <div className="bg-neutral-900 border border-neutral-800 p-6 rounded-3xl text-center space-y-4 shadow-xl">
+                    <div className="space-y-1">
+                      <span className="bg-[#D4AF37]/10 text-[#D4AF37] text-[9px] uppercase tracking-wider font-extrabold px-2.5 py-1 rounded-md border border-[#D4AF37]/20">
+                        Código QR Oficial de Asistencia
+                      </span>
+                      <h3 className="font-display font-bold text-neutral-200 text-sm mt-2">{myCompany.nombre}</h3>
+                      <p className="text-[10px] text-neutral-500 font-light">Estudiantes deben escanear esto al entrar y salir de sus prácticas.</p>
+                    </div>
+
+                    {/* Styled QR Code Box */}
+                    <div className="relative mx-auto w-48 h-48 bg-white p-2 rounded-2xl flex items-center justify-center shadow-lg border border-neutral-700">
+                      <CompanyQrImage value={myCompany.qrValue} className="w-full h-full" darkColor="#102a43" lightColor="#ffffff" />
+                      {/* QR center logo badge */}
+                      <div className="absolute bg-[#5A2D1A] text-white p-1.5 rounded-lg border border-white flex items-center justify-center shadow-md">
+                        <QrCode className="h-5 w-5 text-[#D4AF37]" />
+                      </div>
+                    </div>
+
+                    <div className="bg-neutral-950 p-3 rounded-xl border border-neutral-800 space-y-1 text-left">
+                      <span className="text-[9px] uppercase tracking-wider text-neutral-500 font-bold block">Código de Acceso Supervisor</span>
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-xs font-bold text-neutral-300">{myCompany.accessCode}</span>
+                        <span className="text-[10px] text-emerald-400 font-mono font-bold uppercase">Activo</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Global pause / resume controls */}
+                  <div className="bg-neutral-900 border border-neutral-800 p-5 rounded-2xl space-y-3 text-left">
+                    <h4 className="font-bold text-neutral-200 text-xs uppercase tracking-wider">Controles Globales de Turno</h4>
+                    <p className="text-[10px] text-neutral-400 font-light leading-relaxed">Pause o reanude el cronómetro para todos los estudiantes asignados de una sola vez durante horas de almuerzo o descansos colectivos.</p>
+                    
+                    <div className="grid grid-cols-2 gap-3 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => handlePauseAllCompanies(myCompany.id)}
+                        className="bg-neutral-850 hover:bg-neutral-800 border border-neutral-850 hover:border-neutral-700 text-neutral-350 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
+                      >
+                        <Pause className="h-3.5 w-3.5 text-yellow-500" />
+                        <span>Pausar Todos</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleResumeAllCompanies(myCompany.id)}
+                        className="bg-neutral-850 hover:bg-neutral-800 border border-neutral-850 hover:border-neutral-700 text-neutral-350 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
+                      >
+                        <Play className="h-3.5 w-3.5 text-emerald-500" />
+                        <span>Reanudar Todos</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Right Column: Assigned Students Status Grid */}
+                <div className="lg:col-span-8 space-y-6 text-left">
+                  <div className="bg-neutral-900 border border-neutral-800 p-6 rounded-3xl space-y-4">
+                    <div className="flex justify-between items-center border-b border-neutral-800 pb-3">
+                      <div>
+                        <h3 className="font-display font-bold text-neutral-200 text-sm">Control de Estudiantes Pasantes</h3>
+                        <p className="text-[10px] text-neutral-500 font-light">Listado oficial de horas acumuladas y estado actual del cronómetro de trabajo.</p>
+                      </div>
+                      <span className="bg-[#102A43] text-[#D4AF37] text-[10px] font-mono px-3 py-1 rounded-lg border border-neutral-800">
+                        Activos ahora: {activeSessionsCount}
+                      </span>
+                    </div>
+
+                    {myPasantias.length === 0 ? (
+                      <div className="py-12 text-center text-xs text-neutral-500 font-light space-y-1">
+                        <p>No hay estudiantes asignados contractualmente a su empresa aún.</p>
+                        <p className="text-[10px] text-neutral-600">Comuníquese con el Coordinador de Pasantías escolar para asignar estudiantes.</p>
+                      </div>
+                    ) : (
+                      <div className="space-y-4">
+                        {myPasantias.map(pas => {
+                          const percent = Math.min(100, Math.round((pas.horasAcumuladas / pas.minHorasRequeridas) * 100));
+                          
+                          return (
+                            <div key={pas.id} className="bg-neutral-950 border border-neutral-800 p-4 rounded-2xl space-y-3 hover:border-neutral-750 transition-all">
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                {/* Student identity */}
+                                <div>
+                                  <div className="flex items-center space-x-2">
+                                    <span className="font-bold text-neutral-200 text-xs sm:text-sm">{pas.estudianteNombre}</span>
+                                    <span className="text-[9px] text-neutral-500 font-mono">({pas.matricula})</span>
+                                  </div>
+                                  <span className="text-[10px] text-neutral-450 block">{pas.cursoNombre}</span>
+                                </div>
+
+                                {/* Live clock status badge */}
+                                <div className="flex items-center space-x-2">
+                                  <span className={`h-2.5 w-2.5 rounded-full ${
+                                    pas.sessionState === 'checked_in' ? 'bg-emerald-500 animate-pulse' :
+                                    pas.sessionState === 'paused' ? 'bg-yellow-500' : 'bg-neutral-600'
+                                  }`} />
+                                  <span className="text-[11px] font-bold text-neutral-300 uppercase tracking-wide">
+                                    {pas.estado}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Progress tally */}
+                              <div className="space-y-1">
+                                <div className="flex justify-between text-[10px] font-mono">
+                                  <span className="text-neutral-400">Progreso de Horas de Trabajo:</span>
+                                  <span className="text-white font-bold">{pas.horasAcumuladas} / {pas.minHorasRequeridas} horas ({percent}%)</span>
+                                </div>
+                                <div className="w-full bg-neutral-900 h-1.5 rounded-full overflow-hidden">
+                                  <div 
+                                    className={`h-full transition-all duration-300 ${
+                                      percent >= 100 ? 'bg-emerald-500' : 'bg-[#D4AF37]'
+                                    }`} 
+                                    style={{ width: `${percent}%` }}
+                                  />
+                                </div>
+                              </div>
+
+                              {/* Quick action buttons */}
+                              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-900 pt-3">
+                                {/* Quick logs metadata */}
+                                <div className="text-[9px] text-neutral-500 font-mono">
+                                  {pas.checkInTime ? `Inicio turno: ${new Date(pas.checkInTime).toLocaleTimeString('es-DO')}` : 'Sin turno activo'}
+                                </div>
+
+                                {/* Buttons */}
+                                <div className="flex items-center space-x-2">
+                                  {pas.sessionState === 'checked_in' ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleSessionToggle(pas.id, 'pause')}
+                                        className="bg-yellow-950/40 hover:bg-yellow-900/30 border border-yellow-900/50 hover:border-yellow-600 text-yellow-400 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer"
+                                      >
+                                        Pausar
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleSessionToggle(pas.id, 'checkout')}
+                                        className="bg-[#5A2D1A]/50 hover:bg-[#5A2D1A] text-[#D4AF37] px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all border border-[#D4AF37]/20 cursor-pointer"
+                                      >
+                                        Cerrar Turno
+                                      </button>
+                                    </>
+                                  ) : pas.sessionState === 'paused' ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleSessionToggle(pas.id, 'resume')}
+                                        className="bg-emerald-950/40 hover:bg-emerald-900/30 border border-emerald-900/50 hover:border-emerald-600 text-emerald-400 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer"
+                                      >
+                                        Reanudar
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleSessionToggle(pas.id, 'checkout')}
+                                        className="bg-[#5A2D1A]/50 hover:bg-[#5A2D1A] text-[#D4AF37] px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all border border-[#D4AF37]/20 cursor-pointer"
+                                      >
+                                        Cerrar Turno
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <div className="flex items-center space-x-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          // Manual check-in
+                                          fetch('/api/companies/scan-qr', {
+                                            method: 'POST',
+                                            headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify({
+                                              qrValue: myCompany.qrValue,
+                                              estudianteId: pas.estudianteId
+                                            })
+                                          })
+                                            .then(res => res.json())
+                                            .then(data => {
+                                              if (data.success) {
+                                                showNotification(data.message, 'success');
+                                                syncData();
+                                              }
+                                            });
+                                        }}
+                                        className="bg-[#5A2D1A]/50 hover:bg-[#5A2D1A] text-[#D4AF37] px-3 py-1.5 rounded-lg text-[11px] font-bold border border-[#D4AF37]/20 transition-all cursor-pointer"
+                                      >
+                                        Iniciar Turno
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-neutral-900 text-neutral-100 flex flex-col md:flex-row font-sans relative">
+    <div className="min-h-screen md:h-screen md:max-h-screen md:overflow-hidden bg-neutral-900 text-neutral-100 flex flex-col md:flex-row font-sans relative">
       
       {/* Notification Toast Component */}
       {notification && (
-        <div className={`fixed top-6 right-6 z-[100] max-w-sm w-full border-l-4 p-4 rounded-r-xl flex items-start space-x-3 shadow-2xl animate-fade-in ${
+        <div className={`fixed top-6 right-4 left-4 sm:left-auto sm:right-6 z-[100] max-w-sm w-auto sm:w-full border-l-4 p-4 rounded-r-xl flex items-start space-x-3 shadow-2xl animate-fade-in ${
           notification.type === 'error' 
             ? 'bg-red-950 border-red-500 text-red-100' 
             : 'bg-[#1A1A1A] border-[#D4AF37] text-neutral-100'
         }`}>
           <div className="flex-1">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">SISTEMA DUARTE</p>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">SISTEMA PPVPA</p>
             <p className="text-xs mt-1 font-medium">{notification.message}</p>
           </div>
           <button onClick={() => setNotification(null)} className="text-neutral-400 hover:text-white transition-colors">
@@ -1776,7 +2758,7 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
 
       {/* Live Alert Sliding Push Popup */}
       {liveAlert && (
-        <div className="fixed bottom-6 right-6 z-[100] max-w-sm w-full bg-neutral-950 border border-amber-500/30 p-5 rounded-2xl flex flex-col shadow-2xl animate-bounce-in relative overflow-hidden ring-1 ring-amber-500/20">
+        <div className="fixed bottom-6 right-4 left-4 sm:left-auto sm:right-6 z-[100] max-w-sm w-auto sm:w-full bg-neutral-950 border border-amber-500/30 p-5 rounded-2xl flex flex-col shadow-2xl animate-bounce-in relative overflow-hidden ring-1 ring-amber-500/20">
           {/* Glowing accent border */}
           <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-600 animate-pulse" />
           
@@ -1835,7 +2817,7 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
       )}
       
       {/* Sidebar Navigation */}
-      <aside className="w-full md:w-64 bg-neutral-950 border-r border-neutral-800 flex flex-col justify-between shrink-0">
+      <aside className="w-full md:w-64 bg-neutral-950 border-r border-neutral-800 flex flex-col justify-between shrink-0 md:h-full md:overflow-y-auto dark-scroll">
         <div className="p-6 space-y-8">
           {/* Brand header */}
           <div className="flex items-center space-x-3">
@@ -2008,15 +2990,6 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                   <span>Configurar Centro</span>
                 </button>
                 <button
-                  onClick={() => setActiveTab('auditoria')}
-                  className={`w-full text-left px-4 py-3 rounded-lg text-xs font-semibold tracking-wide flex items-center space-x-3 transition-all ${
-                    activeTab === 'auditoria' ? 'bg-[#5A2D1A] text-white' : 'text-neutral-400 hover:bg-white/5'
-                  }`}
-                >
-                  <History className="h-4.5 w-4.5 shrink-0 text-[#D4AF37]" />
-                  <span>Bitácora Auditoría</span>
-                </button>
-                <button
                   onClick={() => setActiveTab('asistencia-reportes')}
                   className={`w-full text-left px-4 py-3 rounded-lg text-xs font-semibold tracking-wide flex items-center space-x-3 transition-all ${
                     activeTab === 'asistencia-reportes' ? 'bg-[#5A2D1A] text-white' : 'text-neutral-400 hover:bg-white/5'
@@ -2042,6 +3015,15 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                 >
                   <AlertCircle className="h-4.5 w-4.5 shrink-0 text-[#D4AF37]" />
                   <span>Observaciones & Conducta</span>
+                </button>
+                <button
+                  onClick={() => setActiveTab('centro-trabajo')}
+                  className={`w-full text-left px-4 py-3 rounded-lg text-xs font-semibold tracking-wide flex items-center space-x-3 transition-all ${
+                    activeTab === 'centro-trabajo' ? 'bg-[#5A2D1A] text-white' : 'text-neutral-400 hover:bg-white/5'
+                  }`}
+                >
+                  <Briefcase className="h-4.5 w-4.5 shrink-0 text-[#D4AF37]" />
+                  <span>Centro de Trabajo</span>
                 </button>
               </>
             )}
@@ -2072,6 +3054,15 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                 >
                   <ClipboardCheck className="h-4.5 w-4.5 shrink-0 text-[#D4AF37]" />
                   <span>Reportes de Asistencia</span>
+                </button>
+                <button
+                  onClick={() => setActiveTab('centro-trabajo')}
+                  className={`w-full text-left px-4 py-3 rounded-lg text-xs font-semibold tracking-wide flex items-center space-x-3 transition-all ${
+                    activeTab === 'centro-trabajo' ? 'bg-[#5A2D1A] text-white' : 'text-neutral-400 hover:bg-white/5'
+                  }`}
+                >
+                  <Briefcase className="h-4.5 w-4.5 shrink-0 text-[#D4AF37]" />
+                  <span>Centro de Trabajo</span>
                 </button>
               </>
             )}
@@ -2115,6 +3106,15 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                   <AlertCircle className="h-4.5 w-4.5 shrink-0 text-[#D4AF37]" />
                   <span>Bitácora de Observaciones</span>
                 </button>
+                <button
+                  onClick={() => setActiveTab('centro-trabajo')}
+                  className={`w-full text-left px-4 py-3 rounded-lg text-xs font-semibold tracking-wide flex items-center space-x-3 transition-all ${
+                    activeTab === 'centro-trabajo' ? 'bg-[#5A2D1A] text-white' : 'text-neutral-400 hover:bg-white/5'
+                  }`}
+                >
+                  <Briefcase className="h-4.5 w-4.5 shrink-0 text-[#D4AF37]" />
+                  <span>Centro de Trabajo</span>
+                </button>
               </>
             )}
 
@@ -2157,6 +3157,15 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                   <Cpu className="h-4.5 w-4.5 shrink-0 text-[#D4AF37] animate-pulse" />
                   <span>Asistente de Orientación IA</span>
                 </button>
+                <button
+                  onClick={() => setActiveTab('centro-trabajo')}
+                  className={`w-full text-left px-4 py-3 rounded-lg text-xs font-semibold tracking-wide flex items-center space-x-3 transition-all ${
+                    activeTab === 'centro-trabajo' ? 'bg-[#5A2D1A] text-white' : 'text-neutral-400 hover:bg-white/5'
+                  }`}
+                >
+                  <Briefcase className="h-4.5 w-4.5 shrink-0 text-[#D4AF37]" />
+                  <span>Centro de Trabajo</span>
+                </button>
               </>
             )}
           </nav>
@@ -2182,7 +3191,55 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
       </aside>
 
       {/* Main Content Pane */}
-      <main className="flex-1 min-h-0 overflow-y-auto p-6 md:p-10 space-y-8">
+      <main id="erp-main-content" className="flex-1 min-h-0 overflow-y-auto dark-scroll p-6 md:p-10 space-y-8">
+        
+        {/* Persistent Warning Banner for Firestore Quota Exceeded */}
+        {firestoreStatus && firestoreStatus.enabled && firestoreStatus.quotaExceeded && (
+          <div className="bg-orange-950/80 border border-orange-500/40 text-orange-100 p-5 rounded-2xl flex flex-col md:flex-row items-center justify-between gap-4 shadow-xl animate-fade-in ring-1 ring-orange-500/20">
+            <div className="flex items-start space-x-3.5">
+              <span className="p-2 bg-orange-500/10 border border-orange-500/20 rounded-xl shrink-0 text-orange-400">
+                <AlertCircle className="h-6 w-6 animate-pulse" />
+              </span>
+              <div>
+                <h4 className="text-sm font-bold text-orange-400 uppercase tracking-wide">Límite de Cuota de Firestore Excedido</h4>
+                <p className="text-xs text-neutral-300 mt-1 leading-relaxed">
+                  El sistema ha alcanzado temporalmente el límite diario de operaciones gratuitas de Google Cloud Firestore. <strong>Su información escolar está guardada y segura localmente en este servidor.</strong> Puede continuar usando todas las funciones de notas, asistencia y administración con total normalidad. El respaldo en la nube se reanudará de forma automática en cuanto Google restablezca las cuotas diarias de su proyecto.
+                </p>
+              </div>
+            </div>
+            {(currentUser.role === 'admin' || currentUser.role === 'director') && (
+              <button
+                onClick={() => setActiveTab('configuracion')}
+                className="px-5 py-2.5 bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all shadow-md shrink-0 cursor-pointer"
+              >
+                Ver Configuración
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Persistent Warning Banner for Unsaved Changes (only for admin and director when Firestore is configured and has pending syncs and quota is not exceeded) */}
+        {firestoreStatus && firestoreStatus.enabled && firestoreStatus.hasPendingSync && !firestoreStatus.quotaExceeded && (currentUser.role === 'admin' || currentUser.role === 'director') && (
+          <div className="bg-amber-950/80 border border-amber-500/40 text-amber-100 p-5 rounded-2xl flex flex-col md:flex-row items-center justify-between gap-4 shadow-xl animate-fade-in ring-1 ring-amber-500/20">
+            <div className="flex items-start space-x-3.5">
+              <span className="p-2 bg-amber-500/10 border border-amber-500/20 rounded-xl shrink-0 text-amber-400">
+                <AlertCircle className="h-6 w-6 animate-pulse" />
+              </span>
+              <div>
+                <h4 className="text-sm font-bold text-amber-400 uppercase tracking-wide">¡Hay cambios pendientes de sincronizar en la nube!</h4>
+                <p className="text-xs text-neutral-300 mt-1 leading-relaxed">
+                  Ha realizado modificaciones en el sistema local. Para evitar cualquier pérdida de información, recuerde guardar sus cambios en la base de datos de Firestore.
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => setActiveTab('configuracion')}
+              className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold text-xs uppercase tracking-wider rounded-xl transition-all shadow-md shrink-0 cursor-pointer"
+            >
+              Ir a Sincronizar
+            </button>
+          </div>
+        )}
         
         {/* Child selector for parent role at the top of content */}
         {currentUser.role === 'padre' && currentUser.estudiantesVinculadosIds && currentUser.estudiantesVinculadosIds.length > 0 && (
@@ -2251,7 +3308,7 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                 </div>
 
                 {/* Charts Area */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                <div className="grid grid-cols-1 gap-8">
                   <div className="bg-neutral-950 border border-neutral-800 p-6 rounded-2xl">
                     <h3 className="text-xs uppercase tracking-wider font-bold text-neutral-400 mb-6">Composición del Alumnado y Personal</h3>
                     <div className="h-64">
@@ -2264,22 +3321,6 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                           <Bar dataKey="cantidad" fill="#D4AF37" radius={[4, 4, 0, 0]} />
                         </RechartsBarChart>
                       </ResponsiveContainer>
-                    </div>
-                  </div>
-
-                  <div className="bg-neutral-950 border border-neutral-800 p-6 rounded-2xl">
-                    <h3 className="text-xs uppercase tracking-wider font-bold text-neutral-400 mb-6">Recientes del Registro de Auditoría</h3>
-                    <div className="space-y-4">
-                      {auditLogs.slice(0, 4).map((log) => (
-                        <div key={log.id} className="border-l-2 border-[#D4AF37] pl-3 py-1 text-xs space-y-1">
-                          <div className="flex justify-between text-[10px] text-neutral-400 font-mono">
-                            <span>Usuario: {log.usuario}</span>
-                            <span>{new Date(log.fecha).toLocaleTimeString()}</span>
-                          </div>
-                          <span className="font-bold text-neutral-200 block">{log.accion}</span>
-                          <p className="text-neutral-500 font-light text-[11px] leading-tight">{log.detalles}</p>
-                        </div>
-                      ))}
                     </div>
                   </div>
                 </div>
@@ -2407,8 +3448,32 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                     return (
                       <div key={course.id} className="bg-neutral-950 border border-neutral-800 p-6 rounded-2xl space-y-4 flex flex-col justify-between hover:border-[#D4AF37]/50 transition-all">
                         <div className="space-y-1">
-                          <span className="text-[9px] font-bold text-[#D4AF37] uppercase tracking-wider block">Sección Activa</span>
-                          <h4 className="font-display font-bold text-neutral-100 text-base">Curso {course.nombre}</h4>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[9px] font-bold text-[#D4AF37] uppercase tracking-wider block">Sección Activa</span>
+                            {(() => {
+                              const fam = course.familiaTecnica || course.salidaOptativa;
+                              if (fam === 'Informatica') {
+                                return (
+                                  <span className="text-[9px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-md bg-sky-950/40 text-sky-400 border border-sky-900/40">
+                                    Informática
+                                  </span>
+                                );
+                              }
+                              if (fam === 'Comercio' || fam === 'Comercio y Mercadeo') {
+                                return (
+                                  <span className="text-[9px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-md bg-amber-950/40 text-amber-400 border border-amber-900/40">
+                                    Comercio y Mercadeo
+                                  </span>
+                                );
+                              }
+                              return (
+                                <span className="text-[9px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-md bg-neutral-900 text-neutral-400 border border-neutral-800">
+                                  Académica
+                                </span>
+                              );
+                            })()}
+                          </div>
+                          <h4 className="font-display font-bold text-neutral-100 text-base">Curso {getCourseFullName(course)}</h4>
                           <p className="text-xs text-neutral-500 font-light mt-1">{enrolledCount} Estudiantes Inscritos</p>
                         </div>
                         <div className="pt-4 border-t border-neutral-800 flex justify-between gap-2">
@@ -2480,6 +3545,107 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
               </button>
             </div>
 
+            {/* Search, Filter & Sort Controls */}
+            <div className="flex flex-col lg:flex-row gap-4 justify-between items-start lg:items-center bg-neutral-900/20 p-4 rounded-2xl border border-neutral-850">
+              {/* Search Bar */}
+              <div className="flex items-center space-x-2 bg-neutral-900/50 border border-neutral-800 rounded-xl px-4 py-2.5 w-full lg:max-w-md">
+                <Search className="h-4 w-4 text-neutral-400 shrink-0" />
+                <input
+                  type="text"
+                  placeholder="Buscar usuarios por nombre, usuario, correo..."
+                  value={userSearchQuery}
+                  onChange={(e) => setUserSearchQuery(e.target.value)}
+                  className="bg-transparent border-0 text-xs text-neutral-100 placeholder-neutral-500 focus:outline-none w-full"
+                />
+                {userSearchQuery && (
+                  <button
+                    onClick={() => setUserSearchQuery('')}
+                    className="text-neutral-400 hover:text-white text-xs font-bold transition-colors"
+                  >
+                    &times;
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto">
+                {/* Role Filter */}
+                <div className="flex items-center space-x-2">
+                  <span className="text-[10px] uppercase font-bold text-neutral-500 font-sans">Filtrar:</span>
+                  <select
+                    value={userRoleFilter}
+                    onChange={(e: any) => {
+                      setUserRoleFilter(e.target.value);
+                      setUserCourseFilter('all');
+                      setUserSpecialtyFilter('all');
+                    }}
+                    className="bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+                  >
+                    <option value="all">Todos los Usuarios</option>
+                    <option value="estudiante">Estudiantes (Alumnos)</option>
+                    <option value="docente">Docentes (Profesores)</option>
+                    <option value="director">Directores / Admin</option>
+                    <option value="padre">Padres de Familia</option>
+                  </select>
+                </div>
+
+                {/* Secondary Course Filter (only for students) */}
+                {userRoleFilter === 'estudiante' && (
+                  <div className="flex items-center space-x-2">
+                    <span className="text-[10px] uppercase font-bold text-neutral-500 font-sans">Curso:</span>
+                    <select
+                      value={userCourseFilter}
+                      onChange={(e) => setUserCourseFilter(e.target.value)}
+                      className="bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+                    >
+                      <option value="all">Todos los Cursos</option>
+                      {courses.map(course => (
+                        <option key={course.id} value={course.id}>{getCourseFullName(course)}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {/* Secondary Specialty Filter (only for teachers) */}
+                {userRoleFilter === 'docente' && (
+                  <div className="flex items-center space-x-2">
+                    <span className="text-[10px] uppercase font-bold text-neutral-500 font-sans">Especialidad:</span>
+                    <select
+                      value={userSpecialtyFilter}
+                      onChange={(e) => setUserSpecialtyFilter(e.target.value)}
+                      className="bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+                    >
+                      <option value="all">Todas</option>
+                      {[
+                        "Lengua Española",
+                        "Matemática",
+                        "Ciencias de la Naturaleza",
+                        "Ciencias Sociales",
+                        "Lenguas Extranjeras: Inglés y Francés",
+                        "Formación Integral Humana y Religiosa",
+                        "Educación Física",
+                        "Educación Artística"
+                      ].map(subj => (
+                        <option key={subj} value={subj}>{subj}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {/* Sort Order */}
+                <div className="flex items-center space-x-2">
+                  <span className="text-[10px] uppercase font-bold text-neutral-500 font-sans">Orden:</span>
+                  <select
+                    value={userSortOrder}
+                    onChange={(e: any) => setUserSortOrder(e.target.value)}
+                    className="bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+                  >
+                    <option value="default">Personalizado (Como desee)</option>
+                    <option value="alphabetical">Alfabético (A-Z)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
             {/* Users list table */}
             <div className="bg-neutral-950 border border-neutral-800 rounded-2xl overflow-hidden">
               <div className="overflow-x-auto">
@@ -2495,7 +3661,41 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-800">
-                    {users.map((u) => (
+                    {users
+                      .filter(u => {
+                        if (userRoleFilter !== 'all') {
+                          if (userRoleFilter === 'director') {
+                            return u.role === 'director' || u.role === 'admin';
+                          }
+                          if (u.role !== userRoleFilter) return false;
+                          
+                          // apply secondary sub-filters
+                          if (userRoleFilter === 'estudiante' && userCourseFilter !== 'all') {
+                            return u.cursoId === userCourseFilter;
+                          }
+                          if (userRoleFilter === 'docente' && userSpecialtyFilter !== 'all') {
+                            return u.especialidad === userSpecialtyFilter;
+                          }
+                        }
+                        return true;
+                      })
+                      .filter(u => {
+                        const query = userSearchQuery.trim().toLowerCase();
+                        if (!query) return true;
+                        return (
+                          u.nombreCompleto.toLowerCase().includes(query) ||
+                          u.username.toLowerCase().includes(query) ||
+                          u.role.toLowerCase().includes(query) ||
+                          (u.correo && u.correo.toLowerCase().includes(query))
+                        );
+                      })
+                      .sort((a, b) => {
+                        if (userSortOrder === 'alphabetical') {
+                          return a.nombreCompleto.localeCompare(b.nombreCompleto, 'es', { sensitivity: 'base' });
+                        }
+                        return 0;
+                      })
+                      .map((u) => (
                       <tr key={u.id} className="hover:bg-neutral-900/40">
                         <td className="p-4 flex items-center space-x-3 min-w-[200px]">
                           <img src={getUserPhoto(u.fotografia, u.role)} alt={u.nombreCompleto} className="w-9 h-9 rounded-full object-cover shrink-0" referrerPolicy="no-referrer" />
@@ -2534,220 +3734,7 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
               </div>
             </div>
 
-            {/* Modal for adding/editing user */}
-            {showUserModal && (
-              <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in text-neutral-900">
-                <div className="bg-white rounded-3xl max-w-lg w-full p-8 shadow-2xl relative">
-                  <h3 className="font-display font-bold text-lg text-[#5A2D1A] mb-4">
-                    {editingUserId ? 'Editar Datos de Usuario' : 'Registrar Nuevo Usuario Escolar'}
-                  </h3>
-                  
-                  <form onSubmit={handleSaveUser} className="space-y-4">
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Nombre Completo</label>
-                        <input type="text" required value={userForm.nombreCompleto} onChange={(e) => setUserForm({...userForm, nombreCompleto: e.target.value})} className="w-full bg-neutral-50 border border-neutral-100 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[#5A2D1A]" placeholder="Ej. Camila Mercedes" />
-                      </div>
-                      <div>
-                        <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Nombre de Usuario</label>
-                        <input type="text" required value={userForm.username} onChange={(e) => setUserForm({...userForm, username: e.target.value})} className="w-full bg-neutral-50 border border-neutral-100 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[#5A2D1A]" placeholder="Ej. camila1" />
-                      </div>
-                    </div>
 
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Rol de Acceso</label>
-                        <select 
-                          value={userForm.role} 
-                          onChange={(e) => {
-                            const newRole = e.target.value as any;
-                            const currentPhoto = userForm.fotografia;
-                            const isDefault = !currentPhoto || 
-                              currentPhoto.startsWith('data:image/svg+xml') || 
-                              currentPhoto.includes('unsplash.com') ||
-                              currentPhoto === '';
-                            
-                            setUserForm({
-                              ...userForm,
-                              role: newRole,
-                              fotografia: isDefault ? getDefaultAvatarForRole(newRole) : currentPhoto
-                            });
-                          }} 
-                          className="w-full bg-neutral-50 border border-neutral-100 rounded-lg px-3 py-2 text-xs focus:outline-none"
-                        >
-                          <option value="estudiante">Estudiante</option>
-                          <option value="padre">Padre / Tutor</option>
-                          <option value="docente">Docente</option>
-                          <option value="director">Director</option>
-                          <option value="admin">Administrador</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Cédula / Matrícula</label>
-                        <input type="text" value={userForm.matricula} onChange={(e) => setUserForm({...userForm, matricula: e.target.value})} className="w-full bg-neutral-50 border border-neutral-100 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[#5A2D1A]" placeholder="Ej. MAT-2026-003" />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Correo Electrónico</label>
-                        <input type="email" value={userForm.correo} onChange={(e) => setUserForm({...userForm, correo: e.target.value})} className="w-full bg-neutral-50 border border-neutral-100 rounded-lg px-3 py-2 text-xs focus:outline-none" placeholder="Ej. correo@gmail.com" />
-                      </div>
-                      <div>
-                        <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Teléfono</label>
-                        <input type="text" value={userForm.telefono} onChange={(e) => setUserForm({...userForm, telefono: e.target.value})} className="w-full bg-neutral-50 border border-neutral-100 rounded-lg px-3 py-2 text-xs focus:outline-none" placeholder="Ej. 809-555-012" />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Contraseña de Acceso</label>
-                        <input 
-                          type="password" 
-                          value={userForm.password || ''} 
-                          onChange={(e) => setUserForm({...userForm, password: e.target.value})} 
-                          className="w-full bg-neutral-50 border border-neutral-100 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[#5A2D1A]" 
-                          placeholder="Dejar vacío para usar predeterminada" 
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Sexo / Género</label>
-                        <select value={userForm.sexo || 'Masculino'} onChange={(e) => setUserForm({...userForm, sexo: e.target.value as any})} className="w-full bg-neutral-50 border border-neutral-100 rounded-lg px-3 py-2 text-xs focus:outline-none">
-                          <option value="Masculino">Masculino</option>
-                          <option value="Femenino">Femenino</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    {userForm.role === 'docente' && (
-                      <div className="bg-amber-50/50 border border-amber-100 p-4 rounded-2xl space-y-3.5 mt-2">
-                        <div className="flex justify-between items-center">
-                          <label className="text-[10px] uppercase tracking-wider text-amber-950 font-bold block">
-                            Asignatura Impartida (Especialidad)
-                          </label>
-                        </div>
-                        <div className="flex gap-2">
-                          <select
-                            value={userForm.especialidad || ''}
-                            onChange={(e) => setUserForm({ ...userForm, especialidad: e.target.value })}
-                            className="flex-1 bg-white border border-neutral-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[#5A2D1A]"
-                          >
-                            <option value="">-- Seleccionar Asignatura Oficial --</option>
-                            {[
-                              "Lengua Española",
-                              "Matemática",
-                              "Ciencias de la Naturaleza",
-                              "Ciencias Sociales",
-                              "Lenguas Extranjeras: Inglés y Francés",
-                              "Formación Integral Humana y Religiosa",
-                              "Educación Física",
-                              "Educación Artística"
-                            ].map(subjName => (
-                              <option key={subjName} value={subjName}>{subjName}</option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-                    )}
-
-                    {userForm.role === 'padre' && (
-                      <div className="bg-neutral-50 border border-neutral-200 p-4 rounded-2xl space-y-2 mt-2">
-                        <label className="text-[10px] uppercase tracking-wider text-neutral-500 font-bold block mb-1">
-                          Asignar Hijo(s) / Estudiante(s) Vinculado(s)
-                        </label>
-                        <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
-                          {users.filter(u => u.role === 'estudiante').map(student => {
-                            const isChecked = (userForm.estudiantesVinculadosIds || []).includes(student.id);
-                            return (
-                              <label key={student.id} className="flex items-center space-x-2.5 text-xs cursor-pointer hover:bg-neutral-100 p-1 rounded-lg">
-                                <input 
-                                  type="checkbox"
-                                  checked={isChecked}
-                                  onChange={(e) => {
-                                    const currentIds = userForm.estudiantesVinculadosIds || [];
-                                    let nextIds;
-                                    if (e.target.checked) {
-                                      nextIds = [...currentIds, student.id];
-                                    } else {
-                                      nextIds = currentIds.filter(id => id !== student.id);
-                                    }
-                                    setUserForm({ ...userForm, estudiantesVinculadosIds: nextIds });
-                                  }}
-                                  className="rounded border-neutral-300 text-[#5A2D1A] focus:ring-[#5A2D1A] h-3.5 w-3.5"
-                                />
-                                <div className="flex items-center space-x-2">
-                                  <img 
-                                    src={getUserPhoto(student.fotografia, student.role)} 
-                                    alt={student.nombreCompleto} 
-                                    className="w-5 h-5 rounded-full object-cover" 
-                                  />
-                                  <span className="font-semibold text-neutral-800">{student.nombreCompleto}</span>
-                                  <span className="text-[10px] text-neutral-400 font-mono">({student.matricula || 'S/M'})</span>
-                                </div>
-                              </label>
-                            );
-                          })}
-                          {users.filter(u => u.role === 'estudiante').length === 0 && (
-                            <span className="text-xs text-neutral-400 italic block">No hay estudiantes creados en el sistema.</span>
-                          )}
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="space-y-2 border-t border-neutral-100 pt-4 mt-2">
-                      <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block">Fotografía del Usuario</label>
-                      <div className="flex items-center space-x-4">
-                        <img 
-                          src={getUserPhoto(userForm.fotografia, userForm.role || 'estudiante')} 
-                          alt="Previsualización" 
-                          className="w-12 h-12 rounded-full object-cover border border-neutral-200 shrink-0" 
-                          referrerPolicy="no-referrer"
-                        />
-                        <div className="flex-1 space-y-1.5">
-                          <div className="flex items-center space-x-2">
-                            <input 
-                              type="file" 
-                              accept="image/*" 
-                              onChange={(e) => {
-                                const file = e.target.files?.[0];
-                                if (file) {
-                                  const reader = new FileReader();
-                                  reader.onloadend = () => {
-                                    setUserForm({ ...userForm, fotografia: reader.result as string });
-                                    showNotification('Fotografía cargada correctamente.', 'success');
-                                  };
-                                  reader.readAsDataURL(file);
-                                }
-                              }}
-                              className="hidden" 
-                              id="user-photo-upload"
-                            />
-                            <label 
-                              htmlFor="user-photo-upload" 
-                              className="inline-block bg-neutral-100 hover:bg-neutral-200 text-neutral-700 font-semibold text-[10px] uppercase tracking-wider px-3 py-2 rounded-lg cursor-pointer transition-colors border border-neutral-200"
-                            >
-                              Subir Archivo de Imagen
-                            </label>
-                          </div>
-                          <input 
-                            type="text" 
-                            value={userForm.fotografia || ''} 
-                            onChange={(e) => setUserForm({ ...userForm, fotografia: e.target.value })} 
-                            placeholder="O pegue una dirección URL de imagen aquí..." 
-                            className="w-full bg-neutral-50 border border-neutral-100 rounded-lg px-2.5 py-1.5 text-[10px] focus:outline-none focus:border-[#5A2D1A]"
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex justify-end space-x-3 pt-6 border-t border-neutral-100 mt-6">
-                      <button type="button" onClick={() => setShowUserModal(false)} className="px-5 py-2.5 rounded-lg text-xs font-semibold uppercase tracking-wider bg-neutral-100 hover:bg-neutral-200 transition-colors">Cancelar</button>
-                      <button type="submit" className="px-5 py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider bg-[#5A2D1A] text-white hover:bg-[#7D4229] transition-colors shadow-md">Guardar Cambios</button>
-                    </div>
-                  </form>
-                </div>
-              </div>
-            )}
           </div>
         )}
 
@@ -2962,14 +3949,40 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                     return (
                       <div key={course.id} className="bg-neutral-950 border border-neutral-800 rounded-2xl p-6 flex flex-col justify-between hover:border-neutral-700 transition-all duration-300">
                         <div className="space-y-3">
-                          <div className="flex items-center justify-between">
-                            <span className={`text-[9px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-md ${
-                              course.activo !== false 
-                                ? 'bg-emerald-950/40 text-emerald-400 border border-emerald-900/40' 
-                                : 'bg-red-950/40 text-red-400 border border-red-900/40'
-                            }`}>
-                              {course.activo !== false ? 'Activo' : 'Inactivo'}
-                            </span>
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className={`text-[9px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-md ${
+                                course.activo !== false 
+                                  ? 'bg-emerald-950/40 text-emerald-400 border border-emerald-900/40' 
+                                  : 'bg-red-950/40 text-red-400 border border-red-900/40'
+                              }`}>
+                                {course.activo !== false ? 'Activo' : 'Inactivo'}
+                              </span>
+
+                              {(() => {
+                                const fam = course.familiaTecnica || course.salidaOptativa;
+                                if (fam === 'Informatica') {
+                                  return (
+                                    <span className="text-[9px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-md bg-sky-950/40 text-sky-400 border border-sky-900/40">
+                                      Informática
+                                    </span>
+                                  );
+                                }
+                                if (fam === 'Comercio' || fam === 'Comercio y Mercadeo') {
+                                  return (
+                                    <span className="text-[9px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-md bg-amber-950/40 text-amber-400 border border-amber-900/40">
+                                      Comercio y Mercadeo
+                                    </span>
+                                  );
+                                }
+                                return (
+                                  <span className="text-[9px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-md bg-neutral-900 text-neutral-400 border border-neutral-800">
+                                    Académica
+                                  </span>
+                                );
+                              })()}
+                            </div>
+
                             {(currentUser.role === 'admin' || currentUser.role === 'director') && (
                               <div className="flex space-x-1">
                                 <button
@@ -2997,7 +4010,7 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                             )}
                           </div>
 
-                          <h3 className="font-display font-bold text-2xl text-neutral-100">{course.nombre}</h3>
+                          <h3 className="font-display font-bold text-2xl text-neutral-100">{getCourseFullName(course)}</h3>
                           
                           <div className="text-xs text-neutral-400">
                             <span className="font-bold text-[#D4AF37]">{enrolledCount}</span> estudiantes inscritos
@@ -3035,23 +4048,77 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                 ));
 
                 if (currentUser.role === 'docente') {
-                  const teacherSubjectName = currentUser.especialidad || 'Asignatura General';
-                  const realSubject = subjects.find(s => 
-                    s.cursoId === selectedAdminCourseId && 
-                    isSubjectNameMatch(s.nombre, teacherSubjectName)
-                  );
-                  
-                  const virtualSubject = {
-                    id: realSubject ? realSubject.id : `sbj-dynamic-${currentUser.id}-${selectedAdminCourseId}`,
-                    nombre: realSubject ? realSubject.nombre : teacherSubjectName,
-                    cursoId: selectedAdminCourseId,
-                    docenteId: currentUser.id
-                  };
-                  const displaySubjects = [virtualSubject];
+                  const courseGrade = getGradeLevelFromCourseName(course.nombre);
+                  const dbSubjectsForCourse = subjects.filter(s => s.cursoId === selectedAdminCourseId);
 
-                  // Selected subject ID for the current class view
-                  const activeSubjectId = virtualSubject.id;
-                  const selectedSubject = virtualSubject;
+                  const isTechDocente = currentUser.familiaTecnica === 'Informatica' || 
+                    currentUser.familiaTecnica === 'Comercio' || 
+                    currentUser.familiaTecnica === 'Comercio y Mercadeo' ||
+                    (currentUser.especialidad && (currentUser.especialidad.toLowerCase().includes('informát') || currentUser.especialidad.toLowerCase().includes('comercio')));
+
+                  let teacherFam = currentUser.familiaTecnica;
+                  if (!teacherFam && currentUser.especialidad) {
+                    if (currentUser.especialidad.toLowerCase().includes('informát')) teacherFam = 'Informatica';
+                    else if (currentUser.especialidad.toLowerCase().includes('comercio')) teacherFam = 'Comercio y Mercadeo';
+                  }
+
+                  // If course itself has technical track, use it if teacher hasn't set family
+                  const courseTechFam = getCourseTechnicalFamily(course);
+                  if (!teacherFam && courseTechFam !== 'sin_tecnica') {
+                    teacherFam = courseTechFam;
+                  }
+
+                  let displaySubjects: Subject[] = [];
+
+                  if (isTechDocente || (teacherFam && teacherFam !== 'General' && teacherFam !== 'Ninguna')) {
+                    const famKey = (teacherFam === 'Comercio' || teacherFam === 'Comercio y Mercadeo') ? 'Comercio y Mercadeo' : 'Informatica';
+                    
+                    const catalogList = OFFICIAL_TECHNICAL_SUBJECTS[famKey]?.[courseGrade] || OFFICIAL_TECHNICAL_SUBJECTS['Informatica']?.[courseGrade] || [];
+                    const rawTechSubjs = dbSubjectsForCourse.filter(s => s.tipo === 'tecnica');
+                    const techSubjs = catalogList.map((mName, idx) => {
+                      const match = rawTechSubjs.find(s => 
+                        s.nombre.toLowerCase().trim() === mName.toLowerCase().trim() ||
+                        (mName.toLowerCase().includes('ofimática') && s.nombre.toLowerCase().includes('ofimática'))
+                      );
+                      if (match) return match;
+                      return {
+                        id: `sbj-doc-${selectedAdminCourseId}-${famKey}-${idx}`,
+                        nombre: mName,
+                        cursoId: selectedAdminCourseId,
+                        docenteId: currentUser.id,
+                        tipo: 'tecnica' as const,
+                        familiaTecnica: famKey,
+                        grado: courseGrade
+                      };
+                    });
+                    displaySubjects = techSubjs;
+                  } else {
+                    // Academic teacher or General
+                    let acadSubjs = dbSubjectsForCourse.filter(s => s.tipo !== 'tecnica');
+                    if (acadSubjs.length === 0) {
+                      acadSubjs = OFFICIAL_ACADEMIC_SUBJECT_NAMES.map((aName, idx) => ({
+                        id: `sbj-acad-${selectedAdminCourseId}-${idx}`,
+                        nombre: aName,
+                        cursoId: selectedAdminCourseId,
+                        docenteId: currentUser.id,
+                        tipo: 'academica'
+                      }));
+                    }
+
+                    if (currentUser.especialidad && currentUser.especialidad !== 'General') {
+                      const matchSub = acadSubjs.find(s => isSubjectNameMatch(s.nombre, currentUser.especialidad!));
+                      if (matchSub) {
+                        acadSubjs = [matchSub, ...acadSubjs.filter(s => s.id !== matchSub.id)];
+                      }
+                    }
+                    displaySubjects = acadSubjs;
+                  }
+
+                  const activeSubjectId = (selectedSubjectId && displaySubjects.some(s => s.id === selectedSubjectId))
+                    ? selectedSubjectId
+                    : (displaySubjects.length > 0 ? displaySubjects[0].id : '');
+
+                  const selectedSubject = displaySubjects.find(s => s.id === activeSubjectId) || displaySubjects[0];
 
                   return (
                     <div className="space-y-6 animate-fade-in">
@@ -3635,7 +4702,7 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                                       >
                                         <option value="">Desasignado</option>
                                         {courses.map(c => (
-                                          <option key={c.id} value={c.id}>{c.nombre}</option>
+                                          <option key={c.id} value={c.id}>{getCourseFullName(c)}</option>
                                         ))}
                                       </select>
                                     </td>
@@ -3771,16 +4838,55 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                   </div>
                   <form onSubmit={handleSaveCourse} className="p-6 space-y-4">
                     <div>
-                      <label className="text-[10px] uppercase tracking-wider text-neutral-400 font-bold block mb-1.5">Nombre del Curso</label>
+                      <label className="text-[10px] uppercase tracking-wider text-neutral-400 font-bold block mb-1.5">Nombre del Curso / Sección</label>
                       <input
                         type="text"
                         required
                         value={courseForm.nombre}
                         onChange={(e) => setCourseForm({ ...courseForm, nombre: e.target.value })}
                         className="w-full bg-neutral-900 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-[#D4AF37] text-white"
-                        placeholder="Ej. 3.º A, 4.º B..."
+                        placeholder="Ej. 4.º A, 5.º B, 6to C..."
                       />
                     </div>
+
+                    <div>
+                      <label className="text-[10px] uppercase tracking-wider text-neutral-400 font-bold block mb-1.5">Modalidad / Salida Optativa</label>
+                      <select
+                        value={courseForm.salidaOptativa}
+                        onChange={(e) => {
+                          const val = e.target.value as SalidaOptativa;
+                          const formattedName = autoFormatCourseName(courseForm.nombre, val);
+                          setCourseForm({
+                            ...courseForm,
+                            nombre: formattedName,
+                            salidaOptativa: val,
+                            familiaTecnica: val === 'sin_tecnica' ? '' : val
+                          });
+                        }}
+                        className="w-full bg-neutral-900 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-[#D4AF37] text-white"
+                      >
+                        <option value="sin_tecnica">General / Académica (Sin Modalidad Técnica)</option>
+                        <option value="Informatica">Técnico Profesional: Informática (Desarrollo y Administración de Aplicaciones)</option>
+                        <option value="Comercio">Técnico Profesional: Comercio y Mercadeo (Gestión Administrativa y Tributaria)</option>
+                      </select>
+                    </div>
+
+                    {courseForm.salidaOptativa !== 'sin_tecnica' && (
+                      <div className="bg-neutral-900/50 p-3.5 rounded-xl border border-neutral-800 space-y-2">
+                        <label className="text-[10px] uppercase tracking-wider text-[#D4AF37] font-bold block">Familia Profesional Técnica</label>
+                        <select
+                          value={courseForm.familiaTecnica}
+                          onChange={(e) => setCourseForm({ ...courseForm, familiaTecnica: e.target.value })}
+                          className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+                        >
+                          <option value="Informatica">Informática (Desarrollo y Administración de Aplicaciones Informáticas)</option>
+                          <option value="Comercio">Comercio y Mercadeo (Gestión Administrativa y Tributaria)</option>
+                        </select>
+                        <p className="text-[10px] text-neutral-400 font-light">
+                          Las asignaturas del módulo técnico se asignarán automáticamente según el grado ({getGradeLevelFromCourseName(courseForm.nombre)}).
+                        </p>
+                      </div>
+                    )}
 
                     <div className="flex items-center space-x-3 py-2">
                       <input
@@ -3857,8 +4963,11 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
               <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-6 md:p-8 space-y-6">
                 <div className="border-b border-neutral-800 pb-4">
                   <div className="flex items-center space-x-2">
-                    <span className="h-3.5 w-3.5 rounded-full bg-emerald-500 animate-pulse inline-block" />
-                    <h3 className="text-sm font-display font-bold text-[#D4AF37] uppercase tracking-wider">Base de Datos Firestore (Firebase)</h3>
+                    <span className={`h-3.5 w-3.5 rounded-full ${firestoreStatus.quotaExceeded ? 'bg-orange-500' : 'bg-emerald-500'} animate-pulse inline-block`} />
+                    <h3 className="text-sm font-display font-bold text-[#D4AF37] uppercase tracking-wider">
+                      Base de Datos Firestore (Firebase)
+                      {firestoreStatus.quotaExceeded && <span className="text-orange-500 text-xs font-sans font-bold ml-2">(MODO LOCAL ACTIVO - CUOTA AGOTADA)</span>}
+                    </h3>
                   </div>
                   <p className="text-[11px] text-neutral-500 font-light mt-1">
                     Su sistema escolar cuenta con un respaldo en tiempo real en la nube de Google Cloud Firestore.
@@ -3987,35 +5096,7 @@ service cloud.firestore {
           </div>
         )}
 
-        {/* TAB 4: auditoria / AuditLog */}
-        {activeTab === 'auditoria' && (
-          <div className="space-y-6 animate-fade-in max-w-5xl">
-            <div>
-              <h2 className="font-display text-xl font-bold">Bitácora de Auditoría Escolar</h2>
-              <p className="text-xs text-neutral-500 mt-1 font-light">Historial completo y en tiempo real de las acciones operadas en el sistema por alumnos, profesores y administradores.</p>
-            </div>
-
-            <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 overflow-hidden">
-              <div className="space-y-3">
-                {auditLogs.map((log) => (
-                  <div key={log.id} className="border-b border-neutral-800/60 pb-3 last:border-b-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                    <div className="space-y-1">
-                      <div className="flex items-center space-x-3">
-                        <span className="font-mono text-[10px] text-[#D4AF37] font-bold bg-[#D4AF37]/5 px-2 py-0.5 rounded-md border border-[#D4AF37]/10">{log.id}</span>
-                        <span className="font-bold text-neutral-200">{log.accion}</span>
-                      </div>
-                      <p className="text-neutral-400 font-light text-[11px] leading-tight">{log.detalles}</p>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <span className="text-[10px] font-mono text-neutral-500 block">{new Date(log.fecha).toLocaleString()}</span>
-                      <span className="text-[10px] text-neutral-500 block font-semibold">Operado por: {log.usuario}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
+        {/* TAB 4: auditoria / AuditLog (Disabled) */}
 
         {/* TAB 5: asistencia / Mark Attendance (Docente) */}
         {activeTab === 'asistencia' && (
@@ -4037,10 +5118,15 @@ service cloud.firestore {
                     }}
                     className="w-full bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none"
                   >
-                    <option value="">Seleccione asignatura...</option>
-                    {subjects.map(s => (
-                      <option key={s.id} value={s.id}>{s.nombre}</option>
-                    ))}
+                    <option value="">Seleccione asignatura o módulo...</option>
+                    {subjects.map(s => {
+                      const course = courses.find(c => c.id === s.cursoId);
+                      return (
+                        <option key={s.id} value={s.id}>
+                          {course ? `[${course.nombre}] ${s.nombre}` : s.nombre}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
 
@@ -4132,10 +5218,15 @@ service cloud.firestore {
                   onChange={(e) => setSelectedSubjectId(e.target.value)}
                   className="bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none max-w-md w-full"
                 >
-                  <option value="">Seleccione asignatura...</option>
-                  {subjects.map(s => (
-                    <option key={s.id} value={s.id}>{s.nombre}</option>
-                  ))}
+                  <option value="">Seleccione asignatura o módulo...</option>
+                  {subjects.map(s => {
+                    const course = courses.find(c => c.id === s.cursoId);
+                    return (
+                      <option key={s.id} value={s.id}>
+                        {course ? `[${course.nombre}] ${s.nombre}` : s.nombre}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
 
@@ -4242,35 +5333,66 @@ service cloud.firestore {
                     >
                       <option value="">Seleccione Curso...</option>
                       {courses.filter(c => c.activo !== false).map(c => (
-                        <option key={c.id} value={c.id}>{c.nombre}</option>
+                        <option key={c.id} value={c.id}>{getCourseFullName(c)}</option>
                       ))}
                     </select>
                   </div>
-                  {currentUser.role === 'docente' ? (
+                  <div>
+                    <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Asignatura / Módulo</label>
+                    <select 
+                      required 
+                      value={taskForm.materiaId} 
+                      onChange={(e) => setTaskForm({...taskForm, materiaId: e.target.value})} 
+                      className="w-full bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+                    >
+                      <option value="">Seleccione Asignatura / Módulo...</option>
+                      {(() => {
+                        const available = taskForm.cursoId ? subjects.filter(s => s.cursoId === taskForm.cursoId) : subjects;
+                        return available.map(s => {
+                          const c = courses.find(cr => cr.id === s.cursoId);
+                          return (
+                            <option key={s.id} value={s.id}>
+                              {c ? `[${c.nombre}] ${s.nombre}` : s.nombre}
+                            </option>
+                          );
+                        });
+                      })()}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Asignatura</label>
-                      <input
-                        type="text"
-                        readOnly
-                        value={currentUser.especialidad || 'Asignatura General'}
-                        className="w-full bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-neutral-400 focus:outline-none"
-                      />
+                      <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Fecha Límite</label>
+                      <input type="date" required value={taskForm.fechaEntrega} onChange={(e) => setTaskForm({...taskForm, fechaEntrega: e.target.value})} className="w-full bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#D4AF37] text-white" />
                     </div>
-                  ) : (
                     <div>
-                      <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Asignatura</label>
-                      <select required value={taskForm.materiaId} onChange={(e) => setTaskForm({...taskForm, materiaId: e.target.value})} className="w-full bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#D4AF37]">
-                        <option value="">Seleccione...</option>
-                        {subjects.map(s => (
-                          <option key={s.id} value={s.id}>{s.nombre}</option>
-                        ))}
+                      <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Hora Sello (Cierre)</label>
+                      <input type="time" required value={taskForm.horaSello} onChange={(e) => setTaskForm({...taskForm, horaSello: e.target.value})} className="w-full bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#D4AF37] text-white" />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Familia Académica</label>
+                      <select value={taskForm.familia} onChange={(e) => setTaskForm({...taskForm, familia: e.target.value})} className="w-full bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#D4AF37]">
+                        <option value="">Común (General)</option>
+                        <option value="informatica">Informática</option>
+                        <option value="comercio">Comercio</option>
                       </select>
                     </div>
-                  )}
-                  <div>
-                    <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Fecha Límite de Entrega</label>
-                    <input type="date" required value={taskForm.fechaEntrega} onChange={(e) => setTaskForm({...taskForm, fechaEntrega: e.target.value})} className="w-full bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#D4AF37] text-white" />
+                    <div>
+                      <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Plazo Extra (Prórroga)</label>
+                      <select value={taskForm.plazoExtra} onChange={(e) => setTaskForm({...taskForm, plazoExtra: e.target.value})} className="w-full bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#D4AF37]">
+                        <option value="0">Sin prórroga</option>
+                        <option value="1">1 hora extra</option>
+                        <option value="2">2 horas extra</option>
+                        <option value="12">12 horas extra</option>
+                        <option value="24">24 horas extra (1 día)</option>
+                        <option value="48">48 horas extra (2 días)</option>
+                        <option value="72">72 horas extra (3 días)</option>
+                      </select>
+                    </div>
                   </div>
+
                   <div>
                     <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Descripción de Criterios</label>
                     <textarea required value={taskForm.descripcion} onChange={(e) => setTaskForm({...taskForm, descripcion: e.target.value})} rows={3} className="w-full bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#D4AF37] text-white resize-none" placeholder="Explicación detallada de la tarea..." />
@@ -4303,18 +5425,45 @@ service cloud.firestore {
                         <div key={task.id} className="bg-neutral-900 border border-neutral-800 rounded-2xl p-4 space-y-4 hover:border-neutral-750 transition-all">
                           <div className="flex justify-between items-start gap-4">
                             <div className="space-y-1 flex-1">
-                              <div className="flex items-center space-x-2">
+                              <div className="flex flex-wrap items-center gap-2">
                                 <span className="bg-[#5A2D1A]/50 text-[#D4AF37] text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border border-[#D4AF37]/20">
                                   {task.materiaNombre}
                                 </span>
                                 <span className="text-[10px] text-neutral-400 font-mono">Curso: {taskCourse ? taskCourse.nombre : 'General'}</span>
+                                {task.familia && (
+                                  <span className={`text-[9px] font-bold px-2 py-0.5 rounded border uppercase ${
+                                    task.familia === 'informatica'
+                                      ? 'bg-blue-950/40 text-blue-400 border-blue-900/30'
+                                      : 'bg-emerald-950/40 text-emerald-400 border-emerald-900/30'
+                                  }`}>
+                                    Familia: {task.familia}
+                                  </span>
+                                )}
                               </div>
                               <h4 className="font-display font-bold text-neutral-200 text-sm">{task.titulo}</h4>
                               <p className="text-[11px] text-neutral-450 font-light line-clamp-2 leading-relaxed">{task.descripcion}</p>
-                              <span className="text-[10px] text-[#D4AF37] font-mono block">Fecha Límite: {task.fechaEntrega}</span>
+                              <div className="flex flex-col gap-0.5 mt-1">
+                                <span className="text-[10px] text-[#D4AF37] font-mono block">
+                                  Fecha de Cierre: {task.fechaEntrega} a las {task.horaSello || '23:59'}
+                                </span>
+                                {task.plazoExtra && Number(task.plazoExtra) > 0 && (
+                                  <span className="text-[9px] text-neutral-500 font-mono block">
+                                    (+{task.plazoExtra} horas extra de prórroga concedidas)
+                                  </span>
+                                )}
+                              </div>
                             </div>
 
                             <div className="flex items-center space-x-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadActa(task)}
+                                className="bg-amber-950/40 hover:bg-amber-900/30 border border-[#D4AF37]/30 hover:border-[#D4AF37] text-[#D4AF37] p-2 rounded-xl transition-all cursor-pointer"
+                                title="Descargar Acta de Calificaciones (HTML/PDF)"
+                              >
+                                <Printer className="h-4 w-4" />
+                              </button>
+
                               <button
                                 type="button"
                                 onClick={() => handleDeleteTask(task.id)}
@@ -4664,44 +5813,46 @@ service cloud.firestore {
               </div>
 
               {/* Subject scores list */}
-              <div className="space-y-4">
-                <div className="grid grid-cols-12 text-[10px] uppercase tracking-wider text-neutral-400 font-bold border-b border-neutral-800 pb-2 px-2">
-                  <span className="col-span-4">Asignatura</span>
-                  <span className="col-span-1 text-center">P1</span>
-                  <span className="col-span-1 text-center">P2</span>
-                  <span className="col-span-1 text-center">P3</span>
-                  <span className="col-span-1 text-center">P4</span>
-                  <span className="col-span-2 text-center">Promedio</span>
-                  <span className="col-span-2 text-right">Estado</span>
-                </div>
+              <div className="overflow-x-auto pb-2 scrollbar-none">
+                <div className="space-y-4 min-w-[580px]">
+                  <div className="grid grid-cols-12 text-[10px] uppercase tracking-wider text-neutral-400 font-bold border-b border-neutral-800 pb-2 px-2">
+                    <span className="col-span-4">Asignatura</span>
+                    <span className="col-span-1 text-center">P1</span>
+                    <span className="col-span-1 text-center">P2</span>
+                    <span className="col-span-1 text-center">P3</span>
+                    <span className="col-span-1 text-center">P4</span>
+                    <span className="col-span-2 text-center">Promedio</span>
+                    <span className="col-span-2 text-right">Estado</span>
+                  </div>
 
-                {subjects.filter(s => !activeStudent?.cursoId || s.cursoId === activeStudent.cursoId).map((sub) => {
-                  const grd = grades.find(g => 
-                    g.estudianteId === activeStudentId && 
-                    (g.materiaId === sub.id || isSubjectNameMatch(g.materiaNombre, sub.nombre))
-                  ) || {
-                    p1: 0, p2: 0, p3: 0, p4: 0, promedio: 0, estado: 'Pendiente'
-                  };
-                  return (
-                    <div key={sub.id} className="grid grid-cols-12 text-xs text-neutral-300 font-medium py-3 border-b border-neutral-900 last:border-b-0 px-2 items-center hover:bg-neutral-900/10">
-                      <span className="col-span-4 font-bold text-neutral-100">{sub.nombre}</span>
-                      <span className="col-span-1 text-center font-mono">{grd.p1 > 0 ? grd.p1 : '-'}</span>
-                      <span className="col-span-1 text-center font-mono">{grd.p2 > 0 ? grd.p2 : '-'}</span>
-                      <span className="col-span-1 text-center font-mono">{grd.p3 > 0 ? grd.p3 : '-'}</span>
-                      <span className="col-span-1 text-center font-mono">{grd.p4 > 0 ? grd.p4 : '-'}</span>
-                      <span className="col-span-2 text-center font-bold font-mono text-[#D4AF37]">{grd.promedio > 0 ? grd.promedio : '-'}</span>
-                      <span className="col-span-2 text-right">
-                        <span className={`text-[9px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-md ${
-                          grd.promedio > 0
-                            ? grd.estado === 'Aprobado' ? 'bg-emerald-950/40 text-emerald-400 font-bold' : 'bg-red-950/40 text-red-400 font-bold'
-                            : 'bg-neutral-800 text-neutral-400'
-                        }`}>
-                          {grd.promedio > 0 ? grd.estado : 'Pendiente'}
+                  {subjects.filter(s => !activeStudent?.cursoId || s.cursoId === activeStudent.cursoId).map((sub) => {
+                    const grd = grades.find(g => 
+                      g.estudianteId === activeStudentId && 
+                      (g.materiaId === sub.id || isSubjectNameMatch(g.materiaNombre, sub.nombre))
+                    ) || {
+                      p1: 0, p2: 0, p3: 0, p4: 0, promedio: 0, estado: 'Pendiente'
+                    };
+                    return (
+                      <div key={sub.id} className="grid grid-cols-12 text-xs text-neutral-300 font-medium py-3 border-b border-neutral-900 last:border-b-0 px-2 items-center hover:bg-neutral-900/10">
+                        <span className="col-span-4 font-bold text-neutral-100">{sub.nombre}</span>
+                        <span className="col-span-1 text-center font-mono">{grd.p1 > 0 ? grd.p1 : '-'}</span>
+                        <span className="col-span-1 text-center font-mono">{grd.p2 > 0 ? grd.p2 : '-'}</span>
+                        <span className="col-span-1 text-center font-mono">{grd.p3 > 0 ? grd.p3 : '-'}</span>
+                        <span className="col-span-1 text-center font-mono">{grd.p4 > 0 ? grd.p4 : '-'}</span>
+                        <span className="col-span-2 text-center font-bold font-mono text-[#D4AF37]">{grd.promedio > 0 ? grd.promedio : '-'}</span>
+                        <span className="col-span-2 text-right">
+                          <span className={`text-[9px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-md ${
+                            grd.promedio > 0
+                              ? grd.estado === 'Aprobado' ? 'bg-emerald-950/40 text-emerald-400 font-bold' : 'bg-red-950/40 text-red-400 font-bold'
+                              : 'bg-neutral-800 text-neutral-400'
+                          }`}>
+                            {grd.promedio > 0 ? grd.estado : 'Pendiente'}
+                          </span>
                         </span>
-                      </span>
-                    </div>
-                  );
-                })}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>
@@ -4761,7 +5912,17 @@ service cloud.firestore {
                           </div>
                         ) : (
                           <div className="space-y-3 text-left md:text-right">
-                            {uploadingTaskId === tsk.id ? (
+                            {isTaskSealed(tsk) ? (
+                              <div className="bg-red-950/20 border border-red-900/40 p-4 rounded-xl text-left md:text-right max-w-sm ml-auto">
+                                <div className="flex items-center space-x-1.5 text-red-400 font-bold text-xs mb-1">
+                                  <AlertTriangle className="h-4 w-4 shrink-0 text-red-500" />
+                                  <span>Tarea Sellada y Cerrada</span>
+                                </div>
+                                <p className="text-[10px] text-neutral-400 font-light leading-relaxed">
+                                  El plazo de entrega {tsk.fechaEntrega} ({tsk.horaSello || '23:59'}) ha expirado. El sistema ha sellado el buzón.
+                                </p>
+                              </div>
+                            ) : uploadingTaskId === tsk.id ? (
                               <div className="space-y-4 max-w-md ml-auto text-left bg-neutral-900 p-5 rounded-2xl border border-neutral-800 animate-fade-in">
                                 <div className="flex justify-between items-center border-b border-neutral-800 pb-2">
                                   <span className="text-[10px] uppercase tracking-wider text-[#D4AF37] font-bold">Subir Archivo de Tarea</span>
@@ -4946,6 +6107,1095 @@ service cloud.firestore {
                 )}
               </div>
             </div>
+          </div>
+        )}
+
+        {/* TAB 12: Centro de Trabajo & Pasantías */}
+        {activeTab === 'centro-trabajo' && (
+          <div className="space-y-6 animate-fade-in max-w-7xl pb-12">
+            
+            {/* Header section */}
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-neutral-800 pb-5 text-left">
+              <div>
+                <h2 className="font-display text-xl font-bold text-white flex items-center space-x-2">
+                  <Briefcase className="h-5 w-5 text-[#D4AF37]" />
+                  <span>{currentUser.isCompanySupervisor ? 'Portal de Supervisor de Prácticas' : 'Módulo de Centro de Trabajo y Prácticas'}</span>
+                </h2>
+                <p className="text-xs text-neutral-500 mt-1 font-light">
+                  {currentUser.isCompanySupervisor 
+                    ? 'Monitoree y registre las horas de sus estudiantes asignados en tiempo real.' 
+                    : 'Control oficial, convenios de trabajo y registro de asistencia por QR para estudiantes en prácticas de 6to de secundaria.'}
+                </p>
+              </div>
+              
+              {/* Top stat badges for company supervisors */}
+              {currentUser.isCompanySupervisor && (
+                <div className="bg-[#5A2D1A]/20 border border-[#D4AF37]/30 px-4 py-2 rounded-xl text-xs shrink-0 flex items-center space-x-2 self-start md:self-center">
+                  <span className="text-[#D4AF37] font-bold">● Supervisor Virtual Activo</span>
+                  <span className="text-neutral-500 font-mono">|</span>
+                  <span className="text-neutral-300 font-semibold uppercase font-mono">
+                    {companies.find(c => c.id === currentUser.companyId)?.nombre || 'Empresa Colaboradora'}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* A. COMPANY OWNER / VIRTUAL SUPERVISOR PORTAL VIEW */}
+            {currentUser.isCompanySupervisor && (() => {
+              const myCompany = companies.find(c => c.id === currentUser.companyId) || companies[0];
+              if (!myCompany) {
+                return (
+                  <div className="bg-neutral-900 border border-neutral-800 p-8 rounded-2xl text-center space-y-3">
+                    <AlertTriangle className="h-8 w-8 text-[#D4AF37] mx-auto animate-bounce" />
+                    <h3 className="font-bold text-white text-sm">Empresa no encontrada</h3>
+                    <p className="text-xs text-neutral-400 font-light max-w-md mx-auto">
+                      Su usuario de supervisor no tiene una empresa asociada asignada en la base de datos de administración. Por favor contacte con soporte del Politécnico.
+                    </p>
+                  </div>
+                );
+              }
+
+              const myPasantias = pasantias.filter(p => p.empresaId === myCompany.id);
+              const activeSessionsCount = myPasantias.filter(p => p.sessionState === 'checked_in').length;
+
+              return (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                  
+                  {/* Left Column: QR Code Assist & Global Actions */}
+                  <div className="lg:col-span-4 space-y-6">
+                    {/* CSS QR representation */}
+                    <div className="bg-neutral-900 border border-neutral-800 p-6 rounded-3xl text-center space-y-4 shadow-xl">
+                      <div className="space-y-1">
+                        <span className="bg-[#D4AF37]/10 text-[#D4AF37] text-[9px] uppercase tracking-wider font-extrabold px-2.5 py-1 rounded-md border border-[#D4AF37]/20">
+                          Código QR Oficial de Asistencia
+                        </span>
+                        <h3 className="font-display font-bold text-neutral-200 text-sm mt-2">{myCompany.nombre}</h3>
+                        <p className="text-[10px] text-neutral-500 font-light">Estudiantes deben escanear esto al entrar y salir de sus prácticas.</p>
+                      </div>
+
+                      {/* Styled QR Code Box */}
+                      <div className="relative mx-auto w-48 h-48 bg-white p-2 rounded-2xl flex items-center justify-center shadow-lg border border-neutral-700">
+                        <CompanyQrImage value={myCompany.qrValue} className="w-full h-full" darkColor="#102a43" lightColor="#ffffff" />
+                        {/* QR center logo badge */}
+                        <div className="absolute bg-[#5A2D1A] text-white p-1.5 rounded-lg border border-white flex items-center justify-center shadow-md">
+                          <QrCode className="h-5 w-5 text-[#D4AF37]" />
+                        </div>
+                      </div>
+
+                      <div className="bg-neutral-950 p-3 rounded-xl border border-neutral-800 space-y-1 text-left">
+                        <span className="text-[9px] uppercase tracking-wider text-neutral-500 font-bold block">Código de Acceso Supervisor</span>
+                        <div className="flex items-center justify-between">
+                          <span className="font-mono text-xs font-bold text-neutral-300">{myCompany.accessCode}</span>
+                          <span className="text-[10px] text-emerald-400 font-mono font-bold uppercase">Activo</span>
+                        </div>
+                      </div>
+
+                      {/* Mock scan simulator button */}
+                      <div className="border-t border-neutral-800 pt-4">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (myPasantias.length === 0) {
+                              showNotification('No hay estudiantes asignados para simular asistencia.', 'error');
+                              return;
+                            }
+                            // Trigger scanning helper for testing
+                            const firstStudent = myPasantias[0];
+                            fetch('/api/companies/scan-qr', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({
+                                qrValue: myCompany.qrValue,
+                                estudianteId: firstStudent.estudianteId
+                              })
+                            })
+                              .then(res => res.json())
+                              .then(data => {
+                                if (data.success) {
+                                  showNotification(data.message, 'success');
+                                  syncData();
+                                }
+                              });
+                          }}
+                          className="w-full bg-[#5A2D1A] hover:bg-[#7D4229] border border-[#D4AF37]/20 hover:border-[#D4AF37] text-white py-2.5 rounded-xl text-xs font-semibold tracking-wide transition-all cursor-pointer flex items-center justify-center space-x-1.5"
+                        >
+                          <QrCode className="h-4 w-4 text-[#D4AF37]" />
+                          <span>Simular Escaneo de Alumno</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Global pause / resume controls */}
+                    <div className="bg-neutral-900 border border-neutral-800 p-5 rounded-2xl space-y-3 text-left">
+                      <h4 className="font-bold text-neutral-200 text-xs uppercase tracking-wider">Controles Globales de Turno</h4>
+                      <p className="text-[10px] text-neutral-400 font-light leading-relaxed">Pause o reanude el cronómetro para todos los estudiantes asignados de una sola vez durante horas de almuerzo o descansos colectivos.</p>
+                      
+                      <div className="grid grid-cols-2 gap-3 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => handlePauseAllCompanies(myCompany.id)}
+                          className="bg-neutral-850 hover:bg-neutral-800 border border-neutral-850 hover:border-neutral-700 text-neutral-350 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
+                        >
+                          <Pause className="h-3.5 w-3.5 text-yellow-500" />
+                          <span>Pausar Todos</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleResumeAllCompanies(myCompany.id)}
+                          className="bg-neutral-850 hover:bg-neutral-800 border border-neutral-850 hover:border-neutral-700 text-neutral-350 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-1.5 cursor-pointer"
+                        >
+                          <Play className="h-3.5 w-3.5 text-emerald-500" />
+                          <span>Reanudar Todos</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right Column: Assigned Students Status Grid */}
+                  <div className="lg:col-span-8 space-y-6 text-left">
+                    <div className="bg-neutral-900 border border-neutral-800 p-6 rounded-3xl space-y-4">
+                      <div className="flex justify-between items-center border-b border-neutral-800 pb-3">
+                        <div>
+                          <h3 className="font-display font-bold text-neutral-200 text-sm">Control de Estudiantes Pasantes</h3>
+                          <p className="text-[10px] text-neutral-500 font-light">Listado oficial de horas acumuladas y estado actual del cronómetro de trabajo.</p>
+                        </div>
+                        <span className="bg-[#102A43] text-[#D4AF37] text-[10px] font-mono px-3 py-1 rounded-lg border border-neutral-800">
+                          Activos ahora: {activeSessionsCount}
+                        </span>
+                      </div>
+
+                      {myPasantias.length === 0 ? (
+                        <div className="py-12 text-center text-xs text-neutral-500 font-light space-y-1">
+                          <p>No hay estudiantes asignados contractualmente a su empresa aún.</p>
+                          <p className="text-[10px] text-neutral-600">Comuníquese con el Coordinador de Pasantías escolar para asignar estudiantes.</p>
+                        </div>
+                      ) : (
+                        <div className="space-y-4">
+                          {myPasantias.map(pas => {
+                            const percent = Math.min(100, Math.round((pas.horasAcumuladas / pas.minHorasRequeridas) * 100));
+                            
+                            return (
+                              <div key={pas.id} className="bg-neutral-950 border border-neutral-800 p-4 rounded-2xl space-y-3 hover:border-neutral-750 transition-all">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                  {/* Student identity */}
+                                  <div>
+                                    <div className="flex items-center space-x-2">
+                                      <span className="font-bold text-neutral-200 text-xs sm:text-sm">{pas.estudianteNombre}</span>
+                                      <span className="text-[9px] text-neutral-500 font-mono">({pas.matricula})</span>
+                                    </div>
+                                    <span className="text-[10px] text-neutral-450 block">{pas.cursoNombre}</span>
+                                  </div>
+
+                                  {/* Live clock status badge */}
+                                  <div className="flex items-center space-x-2">
+                                    <span className={`h-2.5 w-2.5 rounded-full ${
+                                      pas.sessionState === 'checked_in' ? 'bg-emerald-500 animate-pulse' :
+                                      pas.sessionState === 'paused' ? 'bg-yellow-500' : 'bg-neutral-600'
+                                    }`} />
+                                    <span className="text-[11px] font-bold text-neutral-300 uppercase tracking-wide">
+                                      {pas.estado}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {/* Progress tally */}
+                                <div className="space-y-1">
+                                  <div className="flex justify-between text-[10px] font-mono">
+                                    <span className="text-neutral-400">Progreso de Horas de Trabajo:</span>
+                                    <span className="text-white font-bold">{pas.horasAcumuladas} / {pas.minHorasRequeridas} horas ({percent}%)</span>
+                                  </div>
+                                  <div className="w-full bg-neutral-900 h-1.5 rounded-full overflow-hidden">
+                                    <div 
+                                      className={`h-full transition-all duration-300 ${
+                                        percent >= 100 ? 'bg-emerald-500' : 'bg-[#D4AF37]'
+                                      }`} 
+                                      style={{ width: `${percent}%` }}
+                                    />
+                                  </div>
+                                </div>
+
+                                {/* Quick action buttons */}
+                                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-900 pt-3">
+                                  {/* Quick logs metadata */}
+                                  <div className="text-[9px] text-neutral-500 font-mono">
+                                    {pas.checkInTime ? `Inicio turno: ${new Date(pas.checkInTime).toLocaleTimeString('es-DO')}` : 'Sin turno activo'}
+                                  </div>
+
+                                  {/* Buttons */}
+                                  <div className="flex items-center space-x-2">
+                                    {pas.sessionState === 'checked_in' ? (
+                                      <>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleSessionToggle(pas.id, 'pause')}
+                                          className="bg-yellow-950/40 hover:bg-yellow-900/30 border border-yellow-900/50 hover:border-yellow-600 text-yellow-400 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer"
+                                        >
+                                          Pausar
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleSessionToggle(pas.id, 'checkout')}
+                                          className="bg-neutral-800 hover:bg-neutral-750 text-neutral-200 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer"
+                                        >
+                                          Cerrar Turno
+                                        </button>
+                                      </>
+                                    ) : pas.sessionState === 'paused' ? (
+                                      <>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleSessionToggle(pas.id, 'resume')}
+                                          className="bg-emerald-950/40 hover:bg-emerald-900/30 border border-emerald-900/50 hover:border-emerald-600 text-emerald-400 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer"
+                                        >
+                                          Reanudar
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleSessionToggle(pas.id, 'checkout')}
+                                          className="bg-neutral-800 hover:bg-neutral-750 text-neutral-200 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer"
+                                        >
+                                          Cerrar Turno
+                                        </button>
+                                      </>
+                                    ) : (
+                                      <div className="flex items-center space-x-2">
+                                        {/* Direct add hours controls */}
+                                        <input
+                                          type="number"
+                                          defaultValue="4"
+                                          placeholder="Horas"
+                                          id={`hours-add-${pas.id}`}
+                                          className="w-14 bg-neutral-900 border border-neutral-800 rounded-lg px-2 py-1 text-center text-xs text-white font-mono focus:outline-none focus:border-[#D4AF37]"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const el = document.getElementById(`hours-add-${pas.id}`) as HTMLInputElement;
+                                            const val = el ? el.value : '4';
+                                            handleSessionToggle(pas.id, 'add-manual', val);
+                                          }}
+                                          className="bg-neutral-800 hover:bg-neutral-750 text-neutral-350 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all border border-neutral-700 cursor-pointer"
+                                        >
+                                          + Registrar Horas
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            // Manual check-in
+                                            fetch('/api/companies/scan-qr', {
+                                              method: 'POST',
+                                              headers: { 'Content-Type': 'application/json' },
+                                              body: JSON.stringify({
+                                                qrValue: myCompany.qrValue,
+                                                estudianteId: pas.estudianteId
+                                              })
+                                            })
+                                              .then(res => res.json())
+                                              .then(data => {
+                                                if (data.success) {
+                                                  showNotification(data.message, 'success');
+                                                  syncData();
+                                                }
+                                              });
+                                          }}
+                                          className="bg-[#5A2D1A]/50 hover:bg-[#5A2D1A] text-[#D4AF37] px-2.5 py-1.5 rounded-lg text-[11px] font-bold border border-[#D4AF37]/20 transition-all cursor-pointer"
+                                        >
+                                          Iniciar Turno
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* B. ADMINISTRATOR / REGISTRO / TEACHER INTERFACE VIEW */}
+            {!currentUser.isCompanySupervisor && (currentUser.role === 'admin' || currentUser.role === 'director' || currentUser.role === 'registro' || currentUser.role === 'docente') && (
+              <div className="space-y-6 text-left">
+                
+                {/* Stats row */}
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                  <div className="bg-neutral-900 border border-neutral-800 p-4 rounded-2xl flex items-center space-x-3">
+                    <div className="bg-[#5A2D1A]/40 p-2.5 rounded-xl border border-[#D4AF37]/20 text-[#D4AF37]">
+                      <Briefcase className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-neutral-400 block font-bold uppercase tracking-wider">Empresas Aliadas</span>
+                      <span className="text-xl font-bold font-mono text-white">{companies.length}</span>
+                    </div>
+                  </div>
+                  <div className="bg-neutral-900 border border-neutral-800 p-4 rounded-2xl flex items-center space-x-3">
+                    <div className="bg-emerald-950/40 p-2.5 rounded-xl border border-emerald-900/50 text-emerald-400">
+                      <UserCheck className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-neutral-400 block font-bold uppercase tracking-wider">Alumnos Asignados</span>
+                      <span className="text-xl font-bold font-mono text-white">{pasantias.length}</span>
+                    </div>
+                  </div>
+                  <div className="bg-neutral-900 border border-neutral-800 p-4 rounded-2xl flex items-center space-x-3">
+                    <div className="bg-yellow-950/40 p-2.5 rounded-xl border border-yellow-900/50 text-yellow-400">
+                      <Clock className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-neutral-400 block font-bold uppercase tracking-wider">Turnos Activos</span>
+                      <span className="text-xl font-bold font-mono text-white">
+                        {pasantias.filter(p => p.sessionState === 'checked_in').length}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="bg-neutral-900 border border-neutral-800 p-4 rounded-2xl flex items-center space-x-3">
+                    <div className="bg-blue-950/40 p-2.5 rounded-xl border border-blue-900/50 text-blue-400">
+                      <CheckCircle className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-neutral-400 block font-bold uppercase tracking-wider">Cumplidos (360 hrs)</span>
+                      <span className="text-xl font-bold font-mono text-white">
+                        {pasantias.filter(p => p.horasAcumuladas >= p.minHorasRequeridas).length}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                  
+                  {/* Left panel: Company Registration & Assigned students contract form */}
+                  {(currentUser.role === 'admin' || currentUser.role === 'director' || currentUser.role === 'registro') ? (
+                    <div className="lg:col-span-4 space-y-6">
+                      
+                      {/* Register New Company Card */}
+                      <form onSubmit={handleCreateCompany} className="bg-neutral-900 border border-neutral-800 p-5 rounded-2xl space-y-4 shadow">
+                        <div className="border-b border-neutral-800 pb-2">
+                          <h3 className="font-display font-bold text-neutral-200 text-xs uppercase tracking-wider">Registrar Nueva Empresa</h3>
+                          <p className="text-[10px] text-neutral-500 font-light mt-0.5">Agregue empresas asociadas para prácticas formativas.</p>
+                        </div>
+
+                        <div className="space-y-3">
+                          <div>
+                            <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Nombre de la Empresa *</label>
+                            <input type="text" required value={newCompanyForm.nombre} onChange={(e) => setNewCompanyForm({...newCompanyForm, nombre: e.target.value})} className="w-full bg-neutral-950 border border-neutral-850 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#D4AF37] text-white" placeholder="Ej. Banco Popular Dominicano" />
+                          </div>
+                          <div>
+                            <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Dirección Física *</label>
+                            <input type="text" required value={newCompanyForm.direccion} onChange={(e) => setNewCompanyForm({...newCompanyForm, direccion: e.target.value})} className="w-full bg-neutral-950 border border-neutral-850 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#D4AF37] text-white" placeholder="Ej. Av. John F. Kennedy, Santo Domingo" />
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Contacto Nombre</label>
+                              <input type="text" value={newCompanyForm.contactoNombre} onChange={(e) => setNewCompanyForm({...newCompanyForm, contactoNombre: e.target.value})} className="w-full bg-neutral-950 border border-neutral-850 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none" placeholder="Encargado HR" />
+                            </div>
+                            <div>
+                              <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Mín. Horas Prácticas</label>
+                              <input type="number" required value={newCompanyForm.minHorasRequeridas} onChange={(e) => setNewCompanyForm({...newCompanyForm, minHorasRequeridas: e.target.value})} className="w-full bg-neutral-950 border border-neutral-850 rounded-xl px-2.5 py-1.5 text-xs text-white font-mono focus:outline-none" placeholder="360" />
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Teléfono</label>
+                              <input 
+                                type="text" 
+                                value={newCompanyForm.contactoTelefono} 
+                                onChange={(e) => {
+                                  const digits = e.target.value.replace(/\D/g, '').substring(0, 10);
+                                  let formatted = digits;
+                                  if (digits.length > 3 && digits.length <= 6) {
+                                    formatted = `${digits.substring(0, 3)}-${digits.substring(3)}`;
+                                  } else if (digits.length > 6) {
+                                    formatted = `${digits.substring(0, 3)}-${digits.substring(3, 6)}-${digits.substring(6)}`;
+                                  }
+                                  setNewCompanyForm({...newCompanyForm, contactoTelefono: formatted});
+                                }} 
+                                className="w-full bg-neutral-950 border border-neutral-850 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none" 
+                                placeholder="809-555-1234" 
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Correo Electrónico</label>
+                              <input type="email" value={newCompanyForm.contactoCorreo} onChange={(e) => setNewCompanyForm({...newCompanyForm, contactoCorreo: e.target.value})} className="w-full bg-neutral-950 border border-neutral-850 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none" placeholder="hr@empresa.com" />
+                            </div>
+                          </div>
+
+                          {/* Student selection panel inside registration */}
+                          <div className="pt-3 border-t border-neutral-800">
+                            <label className="text-[9px] uppercase tracking-wider text-[#D4AF37] font-bold block mb-1">
+                              Vincular Estudiantes de 6to de Secundaria
+                            </label>
+                            <p className="text-[9px] text-neutral-500 mb-2 font-light">Asigne estudiantes en prácticas a esta empresa de manera directa en el registro.</p>
+                            <input
+                              type="text"
+                              value={studentSearchInCompanyCreate}
+                              onChange={(e) => setStudentSearchInCompanyCreate(e.target.value)}
+                              placeholder="Buscar estudiante por nombre..."
+                              className="w-full bg-neutral-950 border border-neutral-850 rounded-xl px-2.5 py-1.5 text-[10px] text-white focus:outline-none focus:border-[#D4AF37] mb-2"
+                            />
+                            <div className="bg-neutral-950 border border-neutral-850 rounded-xl p-2.5 space-y-1.5 max-h-36 overflow-y-auto">
+                              {users
+                                .filter(u => {
+                                  const isEstudiante = u.role === 'estudiante';
+                                  if (!isEstudiante) return false;
+                                  const course = courses.find(c => c.id === u.cursoId);
+                                  const is6to = course && (
+                                    course.nombre.toLowerCase().includes('6') || 
+                                    course.nombre.toLowerCase().includes('sexto') || 
+                                    course.nombre.toLowerCase().includes('6to') || 
+                                    course.nombre.toLowerCase().includes('6.º')
+                                  );
+                                  return is6to && u.nombreCompleto.toLowerCase().includes(studentSearchInCompanyCreate.toLowerCase());
+                                })
+                                .map(u => {
+                                  const isSelected = selectedStudentsForNewCompany.includes(u.id);
+                                  return (
+                                    <label key={u.id} className="flex items-center space-x-2 text-[10px] text-neutral-300 hover:text-white cursor-pointer select-none py-0.5 border-b border-neutral-900/50 last:border-0">
+                                      <input
+                                        type="checkbox"
+                                        checked={isSelected}
+                                        onChange={() => {
+                                          if (isSelected) {
+                                            setSelectedStudentsForNewCompany(selectedStudentsForNewCompany.filter(id => id !== u.id));
+                                          } else {
+                                            setSelectedStudentsForNewCompany([...selectedStudentsForNewCompany, u.id]);
+                                          }
+                                        }}
+                                        className="rounded border-neutral-800 text-[#D4AF37] focus:ring-0 bg-neutral-900 h-3 w-3"
+                                      />
+                                      <span className="flex-1 truncate">{u.nombreCompleto}</span>
+                                      <span className="text-[8px] font-mono text-neutral-500 font-semibold">{u.matricula || '6to'}</span>
+                                    </label>
+                                  );
+                                })}
+                              {users.filter(u => u.role === 'estudiante' && u.nombreCompleto.toLowerCase().includes(studentSearchInCompanyCreate.toLowerCase())).length === 0 && (
+                                <div className="text-center text-[9px] text-neutral-600 italic py-2">No se encontraron estudiantes.</div>
+                              )}
+                            </div>
+                            {selectedStudentsForNewCompany.length > 0 && (
+                              <span className="text-[9px] text-emerald-400 font-mono font-bold mt-1.5 block">
+                                ✓ {selectedStudentsForNewCompany.length} estudiante(s) seleccionado(s)
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <button
+                          type="submit"
+                          className="w-full bg-[#5A2D1A] hover:bg-[#7D4229] border border-[#D4AF37]/30 hover:border-[#D4AF37] text-white py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer"
+                        >
+                          + Registrar Empresa
+                        </button>
+                      </form>
+
+                      {/* Contract Student Assignment Card */}
+                      <form onSubmit={handleAssignStudent} className="bg-neutral-900 border border-neutral-800 p-5 rounded-2xl space-y-4 shadow">
+                        <div className="border-b border-neutral-800 pb-2">
+                          <h3 className="font-display font-bold text-neutral-200 text-xs uppercase tracking-wider">Asignar Estudiante a Empresa</h3>
+                          <p className="text-[10px] text-neutral-500 font-light mt-0.5">Establezca contratos y asigne un estudiante en prácticas oficialmente.</p>
+                        </div>
+
+                        <div className="space-y-3">
+                          <div>
+                            <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Seleccionar Estudiante (6to Grado)</label>
+                            <select
+                              required
+                              value={assignForm.estudianteId}
+                              onChange={(e) => setAssignForm({...assignForm, estudianteId: e.target.value})}
+                              className="w-full bg-neutral-950 border border-neutral-850 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+                            >
+                              <option value="">Seleccione estudiante...</option>
+                              {users
+                                .filter(u => {
+                                  const isEstudiante = u.role === 'estudiante';
+                                  if (!isEstudiante) return false;
+                                  const course = courses.find(c => c.id === u.cursoId);
+                                  const is6to = course && (
+                                    course.nombre.toLowerCase().includes('6') || 
+                                    course.nombre.toLowerCase().includes('sexto') || 
+                                    course.nombre.toLowerCase().includes('6to') || 
+                                    course.nombre.toLowerCase().includes('6.º')
+                                  );
+                                  return is6to;
+                                })
+                                .map(u => {
+                                  const course = courses.find(c => c.id === u.cursoId);
+                                  const courseLabel = course ? course.nombre : '6to Grado';
+                                  return (
+                                    <option key={u.id} value={u.id}>
+                                      {u.nombreCompleto} ({courseLabel})
+                                    </option>
+                                  );
+                                })}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Seleccionar Empresa de Prácticas</label>
+                            <select
+                              required
+                              value={assignForm.empresaId}
+                              onChange={(e) => setAssignForm({...assignForm, empresaId: e.target.value})}
+                              className="w-full bg-neutral-950 border border-neutral-850 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+                            >
+                              <option value="">Seleccione empresa...</option>
+                              {companies.map(c => (
+                                <option key={c.id} value={c.id}>{c.nombre}</option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        <button
+                          type="submit"
+                          className="w-full bg-[#D4AF37] hover:bg-[#F3D065] text-neutral-950 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer"
+                        >
+                          Asignar Práctica
+                        </button>
+                      </form>
+
+                    </div>
+                  ) : (
+                    <div className="lg:col-span-4 bg-neutral-900 border border-neutral-800 p-5 rounded-2xl space-y-3">
+                      <h4 className="font-bold text-[#D4AF37] text-xs uppercase">Información de Seguimiento Docente</h4>
+                      <p className="text-[11px] text-neutral-450 font-light leading-relaxed">Como profesor o tutor de prácticas, usted tiene permisos de solo lectura para inspeccionar las horas firmadas, contactar supervisores de empresas y corroborar el cumplimiento de las 360 horas mínimas.</p>
+                      <div className="border-t border-neutral-800 pt-3 text-[10px] text-neutral-500 font-mono space-y-1">
+                        <p>Familias de 6to que realizan prácticas:</p>
+                        <p className="text-blue-400">● Informática (Sistemas / Desarrollo)</p>
+                        <p className="text-emerald-400">● Comercio (Contabilidad / Logística)</p>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Right panel: Active internships rosters and list views */}
+                  <div className="lg:col-span-8 space-y-6">
+                    {/* Companies List */}
+                    <div className="bg-neutral-900 border border-neutral-800 p-5 rounded-2xl space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-neutral-800 pb-2">
+                        <h3 className="font-display font-bold text-neutral-200 text-xs uppercase tracking-wider">Empresas Colaboradoras Registradas</h3>
+                        <input
+                          type="text"
+                          placeholder="Buscar empresa..."
+                          value={companySearchQuery}
+                          onChange={(e) => setCompanySearchQuery(e.target.value)}
+                          className="bg-neutral-950 border border-neutral-850 rounded-xl px-3 py-1.5 text-[10px] text-white focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[300px] overflow-y-auto pr-1">
+                        {companies
+                          .filter(c => c.nombre.toLowerCase().includes(companySearchQuery.toLowerCase()))
+                          .map(comp => (
+                            <div key={comp.id} className="bg-neutral-950 border border-neutral-800 p-3 rounded-xl space-y-2 text-left hover:border-[#D4AF37]/30 transition-all">
+                              <div className="flex justify-between items-start gap-2">
+                                <div>
+                                  <span className="text-[10px] text-[#D4AF37] font-mono block">Código: {comp.accessCode}</span>
+                                  <span className="font-bold text-neutral-200 text-xs block leading-snug">{comp.nombre}</span>
+                                </div>
+                                <div className="flex items-center space-x-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => setViewingCompanyQr(viewingCompanyQr?.id === comp.id ? null : comp)}
+                                    className="text-neutral-500 hover:text-[#D4AF37] p-1 rounded transition-colors"
+                                    title="Mostrar QR y Acceso"
+                                  >
+                                    <QrCode className="h-4 w-4" />
+                                  </button>
+                                  {(currentUser.role === 'admin' || currentUser.role === 'director' || currentUser.role === 'registro') && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteCompany(comp.id, comp.nombre)}
+                                      className="text-red-500 hover:text-red-400 p-1 rounded transition-colors hover:bg-red-950/20"
+                                      title="Eliminar Empresa"
+                                    >
+                                      <Trash className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                              <span className="text-[10px] text-neutral-450 block truncate">Dirección: {comp.direccion}</span>
+                              <div className="flex items-center justify-between text-[9px] text-neutral-500 border-t border-neutral-900 pt-2 font-mono">
+                                <span>Contacto: {comp.contactoNombre || 'N/A'}</span>
+                                <span>Mín. {comp.minHorasRequeridas} hrs</span>
+                              </div>
+
+                              {/* On-demand QR display helper */}
+                              {viewingCompanyQr?.id === comp.id && (
+                                <div className="bg-neutral-900 p-3 rounded-xl border border-neutral-850 mt-2 space-y-3 animate-fade-in text-white text-left">
+                                  <div className="flex items-center justify-between border-b border-neutral-800 pb-2">
+                                    <span className="text-[9px] uppercase font-bold tracking-wider text-[#D4AF37]">Acceso y Asistencia QR</span>
+                                    <span className="text-[8px] text-neutral-500 font-mono">ID: {comp.id}</span>
+                                  </div>
+
+                                  <div className="flex justify-center">
+                                    <div className="bg-white p-2 rounded-xl inline-block border border-neutral-700 shadow-md">
+                                      <CompanyQrImage value={comp.qrValue} className="w-28 h-28" darkColor="#102a43" lightColor="#ffffff" />
+                                    </div>
+                                  </div>
+
+                                  <div className="grid grid-cols-2 gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => handlePrintCompanyQr(comp)}
+                                      className="bg-[#5A2D1A] hover:bg-[#7D4229] border border-[#D4AF37]/20 text-white text-[10px] font-bold py-1.5 rounded-lg transition-all cursor-pointer text-center flex items-center justify-center space-x-1"
+                                    >
+                                      <span>Imprimir QR</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        navigator.clipboard.writeText(window.location.origin + "?supervisorCompanyId=" + comp.id);
+                                        showNotification('¡Enlace de supervisor copiado!', 'success');
+                                      }}
+                                      className="bg-neutral-850 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 text-[10px] font-bold py-1.5 rounded-lg transition-all cursor-pointer text-center"
+                                    >
+                                      Copiar Enlace
+                                    </button>
+                                  </div>
+
+                                  <div className="bg-neutral-950 p-2.5 rounded-lg text-[9px] border border-neutral-850 space-y-1 font-mono">
+                                    <span className="text-[8px] uppercase tracking-wider text-neutral-500 font-bold block">Enlace de Supervisor:</span>
+                                    <span className="text-neutral-400 break-all select-all block leading-tight">{window.location.origin + "?supervisorCompanyId=" + comp.id}</span>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+
+                    {/* Internships roster details */}
+                    <div className="bg-neutral-900 border border-neutral-800 p-5 rounded-2xl space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-neutral-800 pb-2">
+                        <h3 className="font-display font-bold text-neutral-200 text-xs uppercase tracking-wider">Seguimiento de Pautas y Horas</h3>
+                        <input
+                          type="text"
+                          placeholder="Buscar alumno..."
+                          value={pasantiaSearchQuery}
+                          onChange={(e) => setPasantiaSearchQuery(e.target.value)}
+                          className="bg-neutral-950 border border-neutral-850 rounded-xl px-3 py-1.5 text-[10px] text-white focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
+                        {pasantias
+                          .filter(p => p.estudianteNombre.toLowerCase().includes(pasantiaSearchQuery.toLowerCase()))
+                          .map(pas => {
+                            const percent = Math.min(100, Math.round((pas.horasAcumuladas / pas.minHorasRequeridas) * 100));
+                            
+                            return (
+                              <div key={pas.id} className="bg-neutral-950 border border-neutral-850 p-3.5 rounded-xl space-y-2 hover:border-neutral-750 transition-all text-left">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                  <div>
+                                    <span className="font-bold text-xs text-neutral-200">{pas.estudianteNombre}</span>
+                                    <span className="text-[10px] text-neutral-450 block">{pas.cursoNombre} asignado a <strong>{pas.empresaNombre}</strong></span>
+                                  </div>
+
+                                  <div className="flex items-center space-x-2 shrink-0">
+                                    <span className={`h-2 w-2 rounded-full ${
+                                      pas.sessionState === 'checked_in' ? 'bg-emerald-500 animate-pulse' :
+                                      pas.sessionState === 'paused' ? 'bg-yellow-500' : 'bg-neutral-600'
+                                    }`} />
+                                    <span className="text-[9px] font-mono text-neutral-400 uppercase tracking-wider mr-1.5">{pas.estado}</span>
+                                    {(currentUser.role === 'admin' || currentUser.role === 'director' || currentUser.role === 'registro') && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRemoveLinkedStudent(pas.id, pas.estudianteNombre, pas.empresaNombre)}
+                                        className="text-red-500 hover:text-red-400 p-1 rounded transition-colors hover:bg-red-950/20"
+                                        title="Eliminar vinculación de estudiante"
+                                      >
+                                        <Trash className="h-3.5 w-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {/* Hours bar */}
+                                <div className="space-y-1">
+                                  <div className="flex justify-between text-[9px] font-mono text-neutral-400">
+                                    <span>Horas completadas:</span>
+                                    <span>{pas.horasAcumuladas} / {pas.minHorasRequeridas} hrs ({percent}%)</span>
+                                  </div>
+                                  <div className="w-full bg-neutral-900 h-1 rounded-full overflow-hidden">
+                                    <div 
+                                      className={`h-full transition-all duration-300 ${
+                                        percent >= 100 ? 'bg-emerald-500' : 'bg-[#D4AF37]'
+                                      }`} 
+                                      style={{ width: `${percent}%` }}
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                      </div>
+                    </div>
+
+                  </div>
+                </div>
+
+              </div>
+            )}
+
+            {/* Modal de Éxito al Registrar Empresa (QR y Enlace de Supervisor) */}
+            {createdCompanyInfo && (
+              <div className="fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-[9999] animate-fade-in">
+                <div className="bg-[#102A43] border border-[#D4AF37]/40 p-6 md:p-8 rounded-3xl max-w-lg w-full space-y-6 text-center text-white relative shadow-2xl">
+                  <button 
+                    onClick={() => setCreatedCompanyInfo(null)}
+                    className="absolute top-4 right-4 text-neutral-400 hover:text-white text-lg font-bold cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                  
+                  <div className="space-y-2">
+                    <span className="bg-emerald-950 text-emerald-400 border border-emerald-900/50 text-[10px] uppercase tracking-wider font-extrabold px-3 py-1 rounded-full inline-block">
+                      ✓ Registro Completado con Éxito
+                    </span>
+                    <h3 className="font-display font-bold text-xl text-white pt-2">{createdCompanyInfo.nombre}</h3>
+                    <p className="text-xs text-neutral-400 font-light">
+                      Se ha generado la credencial oficial de asistencia y el portal de administración del supervisor de la empresa.
+                    </p>
+                  </div>
+
+                  <div className="space-y-4">
+                    {/* QR Code presentation */}
+                    <div className="bg-white p-2.5 rounded-2xl inline-block border border-neutral-700 shadow-md">
+                      <CompanyQrImage value={createdCompanyInfo.qrValue} className="w-40 h-40" darkColor="#102a43" lightColor="#ffffff" />
+                    </div>
+                    
+                    <button
+                      type="button"
+                      onClick={() => handlePrintCompanyQr(createdCompanyInfo)}
+                      className="w-full bg-[#5A2D1A] hover:bg-[#7D4229] border border-[#D4AF37]/30 hover:border-[#D4AF37] text-white py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center space-x-2"
+                    >
+                      <QrCode className="h-4 w-4 text-[#D4AF37]" />
+                      <span>Imprimir Código QR para Empresa (HTML / PDF)</span>
+                    </button>
+                  </div>
+
+                  <div className="border-t border-neutral-800 pt-4 space-y-3 text-left">
+                    <div className="space-y-1">
+                      <span className="text-[10px] uppercase font-bold text-neutral-450 block">Enlace de Acceso Directo para el Supervisor</span>
+                      <p className="text-[10px] text-neutral-500 font-light leading-relaxed">
+                        Este enlace permite al supervisor de la empresa acceder directamente al Portal de Control de Horas sin credenciales institucionales. Comparta este enlace con ellos.
+                      </p>
+                    </div>
+
+                    <div className="flex gap-2">
+                      <input 
+                        type="text" 
+                        readOnly 
+                        value={window.location.origin + "?supervisorCompanyId=" + createdCompanyInfo.id}
+                        className="bg-neutral-950 border border-neutral-850 rounded-xl px-3 py-2 text-[10px] text-neutral-300 font-mono flex-1 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(window.location.origin + "?supervisorCompanyId=" + createdCompanyInfo.id);
+                          showNotification('¡Enlace de supervisor copiado al portapapeles!', 'success');
+                        }}
+                        className="bg-neutral-800 hover:bg-neutral-750 text-neutral-200 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border border-neutral-700 cursor-pointer"
+                      >
+                        Copiar Enlace
+                      </button>
+                    </div>
+
+                    <div className="bg-neutral-950 p-3 rounded-xl border border-neutral-850 space-y-1">
+                      <span className="text-[9px] uppercase font-bold text-neutral-500 block">Código de Acceso Alternativo</span>
+                      <div className="flex justify-between items-center">
+                        <span className="font-mono text-xs font-bold text-[#D4AF37]">{createdCompanyInfo.accessCode}</span>
+                        <span className="text-[9px] text-neutral-500">Valor QR: {createdCompanyInfo.qrValue}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setCreatedCompanyInfo(null)}
+                    className="w-full bg-[#D4AF37] hover:bg-[#F3D065] text-neutral-950 py-3 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer"
+                  >
+                    Entendido / Cerrar Ventana
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* C. ESTUDIANTE INDIVIDUAL PASANTÍA VIEW */}
+            {currentUser.role === 'estudiante' && (() => {
+              const myPasantia = pasantias.find(p => p.estudianteId === currentUser.id);
+
+              if (!myPasantia) {
+                return (
+                  <div className="bg-neutral-900 border border-neutral-800 p-8 rounded-3xl max-w-xl mx-auto text-center space-y-6 shadow-lg text-left">
+                    <div className="p-5 bg-amber-500/10 border border-amber-500/20 rounded-2xl flex flex-col items-center justify-center text-center space-y-3">
+                      <AlertTriangle className="h-10 w-10 text-[#D4AF37] animate-pulse" />
+                      <h4 className="text-sm font-bold text-neutral-100 uppercase tracking-wider">Sin Centro de Trabajo Asignado</h4>
+                      <p className="text-xs text-neutral-300 leading-relaxed max-w-md">
+                        Usted no se encuentra asignado a ningún centro de trabajo ni empresa colaboradora en este momento. Por favor, comuníquese con el administrador escolar o el coordinador de prácticas para formalizar su vinculación contractual.
+                      </p>
+                    </div>
+
+                    <div className="border-t border-neutral-800 pt-5 space-y-4">
+                      <h3 className="font-display font-bold text-neutral-100 text-sm text-center">Programa de Prácticas PPVPA</h3>
+                      <p className="text-xs text-neutral-400 font-light leading-relaxed text-center">
+                        De acuerdo al currículo técnico del Politécnico, todos los alumnos de 6to grado de secundaria deben completar un mínimo de **360 horas de prácticas laborales** en empresas designadas.
+                      </p>
+                      <div className="bg-neutral-950 p-4 rounded-xl border border-neutral-850 space-y-2 text-xs text-neutral-400 text-left">
+                        <p className="font-semibold text-neutral-300 block">Estructura Curricular:</p>
+                        <p>● **Informática**: Prácticas en áreas de soporte, desarrollo de software o infraestructura de redes.</p>
+                        <p>● **Comercio**: Prácticas en contabilidad, aduanas, logística o gestión administrativa.</p>
+                      </div>
+                    </div>
+
+                    {/* Sección de Autovincularse para Pruebas / Demostración */}
+                    <div className="pt-4 border-t border-neutral-800 space-y-3">
+                      <span className="text-[10px] uppercase font-bold text-[#D4AF37] block">Asignación Rápida de Pruebas (Demo Mode)</span>
+                      <p className="text-[10px] text-neutral-400 leading-relaxed font-light">Como estás en modo demostración/simulación, puedes asignarte tú mismo a cualquiera de las empresas creadas para habilitar el escáner QR de forma inmediata.</p>
+                      
+                      {companies.length === 0 ? (
+                        <div className="bg-neutral-950 p-3 rounded-xl border border-neutral-850 text-[10px] text-neutral-500 text-center">
+                          Aún no se han creado empresas en el sistema. Inicia sesión con un usuario Administrador o Director para registrar una empresa primero.
+                        </div>
+                      ) : (
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <select
+                            id="student-self-assign-company"
+                            className="bg-neutral-950 border border-neutral-850 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#D4AF37] flex-1"
+                          >
+                            <option value="">Seleccione una empresa para pruebas...</option>
+                            {companies.map(c => (
+                              <option key={c.id} value={c.id}>{c.nombre}</option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const selectEl = document.getElementById('student-self-assign-company') as HTMLSelectElement;
+                              const selectedCompanyId = selectEl ? selectEl.value : '';
+                              if (!selectedCompanyId) {
+                                showNotification('Por favor seleccione una empresa para vincularse.', 'error');
+                                return;
+                              }
+                              fetch('/api/companies/assign-student', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                  empresaId: selectedCompanyId,
+                                  estudianteId: currentUser.id,
+                                  adminUser: currentUser.nombreCompleto
+                                })
+                              })
+                                .then(res => res.json())
+                                .then(data => {
+                                  if (data.success) {
+                                    showNotification('¡Te has vinculado con éxito! Ahora puedes simular el escaneo QR de entrada y salida.', 'success');
+                                    syncData();
+                                  } else {
+                                    showNotification(data.message || 'Error al vincularse.', 'error');
+                                  }
+                                });
+                            }}
+                            className="bg-[#D4AF37] hover:bg-[#F3D065] text-neutral-950 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer text-center"
+                          >
+                            Vincularme Ahora
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              }
+
+              const percent = Math.min(100, Math.round((myPasantia.horasAcumuladas / myPasantia.minHorasRequeridas) * 100));
+
+              return (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                  
+                  {/* Left panel: Simulated Assist Scanner */}
+                  <div className="lg:col-span-5 space-y-6">
+                    <div className="bg-neutral-900 border border-neutral-800 p-6 rounded-3xl space-y-4 text-center shadow-lg">
+                      <div className="space-y-1">
+                        <span className="bg-emerald-950/40 text-emerald-400 text-[9px] uppercase tracking-wider font-extrabold px-2.5 py-1 rounded-md border border-emerald-900/30">
+                          Lector QR Integrado de Asistencia
+                        </span>
+                        <h3 className="font-display font-bold text-neutral-200 text-sm mt-2">Firmar Entrada o Salida</h3>
+                        <p className="text-[10px] text-neutral-500 font-light">Escanee el código QR oficial de la empresa colaboradora para registrar su jornada.</p>
+                      </div>
+
+                      {/* Viewfinder simulator or Camera container */}
+                      <div className="relative mx-auto w-full max-w-[260px] h-[260px] bg-neutral-950 rounded-2xl overflow-hidden border border-neutral-850 flex flex-col items-center justify-center p-2 shadow-inner">
+                        {isCameraActive ? (
+                          <div id="qr-reader-el" className="w-full h-full overflow-hidden rounded-xl bg-black" />
+                        ) : (
+                          <>
+                            {/* Scanning scanner line */}
+                            {scanningActive && (
+                              <div className="absolute top-0 left-0 w-full h-1 bg-[#D4AF37] animate-scan z-10" />
+                            )}
+                            
+                            <div className="absolute inset-4 border border-dashed border-neutral-800 rounded-lg pointer-events-none" />
+                            
+                            <QrCode className={`h-12 w-12 mx-auto mb-1 ${scanningActive ? 'text-[#D4AF37] animate-pulse' : 'text-neutral-600'}`} />
+                            <span className="text-[9px] text-neutral-500 block font-mono">
+                              {scanningActive ? 'Procesando lectura...' : 'Cámara Desactivada'}
+                            </span>
+                          </>
+                        )}
+                      </div>
+
+                      {cameraError && (
+                        <p className="text-red-400 text-[10px] font-medium leading-relaxed bg-red-950/30 border border-red-900/30 p-2.5 rounded-xl text-left">
+                          {cameraError}
+                        </p>
+                      )}
+
+                      <div className="space-y-3 pt-2 text-left">
+                        {isCameraActive ? (
+                          <button
+                            type="button"
+                            onClick={() => setIsCameraActive(false)}
+                            className="w-full bg-red-600 hover:bg-red-500 text-white font-bold text-xs uppercase tracking-wider py-3 rounded-xl transition-all shadow-md flex items-center justify-center space-x-1.5 cursor-pointer"
+                          >
+                            <X className="h-4 w-4" />
+                            <span>Apagar Cámara</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setIsCameraActive(true)}
+                            className="w-full bg-[#D4AF37] hover:bg-[#F3D065] text-neutral-950 font-bold text-xs uppercase tracking-wider py-3 rounded-xl transition-all shadow-md flex items-center justify-center space-x-1.5 cursor-pointer"
+                          >
+                            <QrCode className="h-4 w-4" />
+                            <span>Escanear con Cámara Real</span>
+                          </button>
+                        )}
+
+                        <div className="border-t border-neutral-800 pt-3">
+                          <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">
+                            Método Alternativo: Ingresar Código Manual
+                          </label>
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={scannedCode}
+                              onChange={(e) => setScannedCode(e.target.value)}
+                              placeholder="Ej. ppvpa-pasantia:comp-xxx"
+                              className="bg-neutral-950 border border-neutral-850 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#D4AF37] text-white flex-1 font-mono"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setScannedCode(`ppvpa-pasantia:${myPasantia.empresaId}`)}
+                              className="bg-neutral-800 hover:bg-neutral-750 text-neutral-300 px-3 py-2 rounded-xl text-xs transition-all border border-neutral-700 cursor-pointer text-center"
+                              title="Cargar QR de mi Empresa asignada"
+                            >
+                              Autocompletar
+                            </button>
+                          </div>
+                        </div>
+
+                        {!isCameraActive && (
+                          <button
+                            type="button"
+                            disabled={scanningActive}
+                            onClick={() => handleScanQr(scannedCode)}
+                            className="w-full bg-neutral-800 hover:bg-neutral-750 border border-neutral-700 text-neutral-200 font-bold text-xs uppercase tracking-wider py-3 rounded-xl transition-all shadow-md flex items-center justify-center space-x-1.5 cursor-pointer disabled:bg-neutral-900"
+                          >
+                            <span>Registrar Código Manual</span>
+                          </button>
+                        )}
+
+                        <div className="bg-neutral-950/50 p-2.5 rounded-xl border border-neutral-850 text-left space-y-1">
+                          <span className="text-[8px] uppercase tracking-wider text-neutral-500 font-bold block">💡 Sugerencia de Uso</span>
+                          <p className="text-[9px] text-neutral-400 leading-relaxed">
+                            La cámara requiere permisos de tu navegador. Si estás en la vista previa y no enciende, abre la aplicación en una <strong>pestaña nueva</strong>, o simplemente usa el botón de <strong>Autocompletar</strong> con el código manual para registrar de inmediato.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right panel: Progression Wheel & Timeline */}
+                  <div className="lg:col-span-7 space-y-6 text-left">
+                    {/* Progression bar & status card */}
+                    <div className="bg-neutral-900 border border-neutral-800 p-6 rounded-3xl space-y-4">
+                      <div className="flex justify-between items-center border-b border-neutral-800 pb-3">
+                        <div>
+                          <h3 className="font-display font-bold text-neutral-200 text-sm">Mi Contrato de Prácticas</h3>
+                          <p className="text-[10px] text-neutral-500 font-light">Información general de su progreso de prácticas laborales.</p>
+                        </div>
+                        <span className={`text-[10px] uppercase tracking-widest font-extrabold px-2.5 py-1 rounded-lg border ${
+                          myPasantia.sessionState === 'checked_in' ? 'bg-emerald-950/40 text-emerald-400 border-emerald-900/30 animate-pulse' :
+                          myPasantia.sessionState === 'paused' ? 'bg-yellow-950/40 text-yellow-400 border-yellow-900/30' : 'bg-neutral-800 text-neutral-400 border-neutral-700'
+                        }`}>
+                          Estado: {myPasantia.estado}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div className="bg-neutral-950 border border-neutral-850 p-4 rounded-xl space-y-1">
+                          <span className="text-[9px] uppercase tracking-wider text-neutral-500 font-bold block">Empresa Designada</span>
+                          <span className="text-xs font-bold text-neutral-200 block">{myPasantia.empresaNombre}</span>
+                          <span className="text-[10px] text-neutral-450 block">Fecha Inicio: {myPasantia.fechaInicio}</span>
+                        </div>
+                        <div className="bg-neutral-950 border border-neutral-850 p-4 rounded-xl space-y-1">
+                          <span className="text-[9px] uppercase tracking-wider text-neutral-500 font-bold block">Horas Acumuladas</span>
+                          <span className="text-xs font-bold font-mono text-white block">{myPasantia.horasAcumuladas} / {myPasantia.minHorasRequeridas} horas</span>
+                          <span className="text-[10px] text-emerald-400 block font-semibold">{percent}% del total completado</span>
+                        </div>
+                      </div>
+
+                      {/* Hours progression bar */}
+                      <div className="space-y-1 pt-2">
+                        <div className="w-full bg-neutral-950 h-3 rounded-full overflow-hidden p-0.5 border border-neutral-800">
+                          <div 
+                            className={`h-full rounded-full transition-all duration-500 ${
+                              percent >= 100 ? 'bg-emerald-500' : 'bg-[#D4AF37]'
+                            }`} 
+                            style={{ width: `${percent}%` }}
+                          />
+                        </div>
+                        <div className="flex justify-between text-[10px] text-neutral-500 font-mono">
+                          <span>0 hrs</span>
+                          <span>Meta Curricular: {myPasantia.minHorasRequeridas} hrs</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Simulation logs of clock-ins */}
+                    <div className="bg-neutral-900 border border-neutral-800 p-6 rounded-3xl space-y-4">
+                      <div>
+                        <h3 className="font-display font-bold text-neutral-200 text-sm">Bitácora Diaria de Trabajo</h3>
+                        <p className="text-[10px] text-neutral-500 font-light">Cronología de horas acumuladas y registradas.</p>
+                      </div>
+
+                      <div className="space-y-2 max-h-[250px] overflow-y-auto pr-1">
+                        {myPasantia.horasDiarias && Object.keys(myPasantia.horasDiarias).length > 0 ? (
+                          Object.entries(myPasantia.horasDiarias).map(([date, hrs]: any) => (
+                            <div key={date} className="bg-neutral-950 border border-neutral-850 p-3 rounded-xl flex justify-between items-center text-left">
+                              <div className="flex items-center space-x-2.5">
+                                <div className="bg-neutral-900 p-2 rounded-lg text-neutral-400">
+                                  <Clock className="h-4 w-4" />
+                                </div>
+                                <span className="text-xs text-neutral-300 font-medium">{date}</span>
+                              </div>
+                              <span className="text-xs font-bold font-mono text-[#D4AF37]">{hrs} horas firmadas</span>
+                            </div>
+                          ))
+                        ) : (
+                          <div className="py-6 text-center text-xs text-neutral-600 italic">No hay horas registradas en su bitácora de prácticas aún.</div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                </div>
+              );
+            })()}
+
           </div>
         )}
 
@@ -5462,6 +7712,86 @@ service cloud.firestore {
                           </div>
                         </div>
                       </div>
+
+                      {/* Valores que nos Definen */}
+                      <div className="bg-neutral-900/30 p-5 rounded-2xl border border-neutral-800/80 space-y-4">
+                        <div className="flex justify-between items-center border-b border-neutral-800/50 pb-2">
+                          <div>
+                            <span className="text-[10px] font-bold uppercase tracking-widest text-[#D4AF37] block">Valores que nos Definen</span>
+                            <p className="text-[10px] text-neutral-500 font-light mt-0.5">Gestione los valores de la institución. Puede agregar, modificar o quitar valores.</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const updated = { ...webContent };
+                              if (!updated.about) updated.about = {};
+                              if (!updated.about.values) updated.about.values = [];
+                              updated.about.values.push({ name: 'Nuevo Valor', desc: 'Descripción del nuevo valor...' });
+                              setWebContent(updated);
+                            }}
+                            className="bg-[#102A43] hover:bg-[#243B53] text-white border border-neutral-800 text-[10px] font-bold uppercase tracking-wider px-3 py-2 rounded-xl flex items-center space-x-1 transition-all"
+                          >
+                            <Plus className="h-3.5 w-3.5 text-[#D4AF37]" />
+                            <span>Añadir Valor</span>
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          {(webContent.about?.values || []).map((val: any, idx: number) => (
+                            <div key={idx} className="bg-neutral-950/60 border border-neutral-800/80 p-4 rounded-xl space-y-3 relative animate-fade-in">
+                              <div className="flex justify-between items-center border-b border-neutral-800/50 pb-1.5">
+                                <span className="text-[10px] font-bold text-[#D4AF37]">Valor #{idx + 1}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const updated = { ...webContent };
+                                    updated.about.values = updated.about.values.filter((_: any, i: number) => i !== idx);
+                                    setWebContent(updated);
+                                  }}
+                                  className="text-red-400 hover:text-red-300 text-[9px] font-bold uppercase flex items-center space-x-1"
+                                >
+                                  <Trash className="h-3 w-3" />
+                                  <span>Eliminar</span>
+                                </button>
+                              </div>
+
+                              <div className="space-y-2">
+                                <div>
+                                  <label className="text-[8px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Nombre del Valor</label>
+                                  <input
+                                    type="text"
+                                    value={val.name || ''}
+                                    onChange={(e) => {
+                                      const updated = { ...webContent };
+                                      updated.about.values[idx].name = e.target.value;
+                                      setWebContent(updated);
+                                    }}
+                                    className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none text-white"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[8px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Descripción</label>
+                                  <textarea
+                                    rows={2}
+                                    value={val.desc || ''}
+                                    onChange={(e) => {
+                                      const updated = { ...webContent };
+                                      updated.about.values[idx].desc = e.target.value;
+                                      setWebContent(updated);
+                                    }}
+                                    className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none text-white resize-none leading-relaxed font-light"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                          {(webContent.about?.values || []).length === 0 && (
+                            <div className="col-span-2 text-center py-6 text-neutral-500 text-xs font-light">
+                              No hay valores definidos. Pulse "Añadir Valor" para crear uno.
+                            </div>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   )}
 
@@ -5812,9 +8142,76 @@ service cloud.firestore {
                   {/* SUB-TAB: Admissions & FAQs */}
                   {webSubTab === 'admissions' && (
                     <div className="space-y-6">
-                      <div className="border-b border-neutral-800 pb-4">
-                        <h3 className="text-sm font-display font-bold text-[#D4AF37]">Proceso de Admisiones y Respuestas a Preguntas Frecuentes</h3>
-                        <p className="text-[11px] text-neutral-500 font-light mt-0.5">Defina requisitos obligatorios y edite el glosario de preguntas frecuentes de familias interesadas en inscribir alumnos.</p>
+                      <div className="border-b border-neutral-800 pb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                        <div>
+                          <h3 className="text-sm font-display font-bold text-[#D4AF37]">Proceso de Admisiones y Respuestas a Preguntas Frecuentes</h3>
+                          <p className="text-[11px] text-neutral-500 font-light mt-0.5">Defina requisitos obligatorios y edite el glosario de preguntas frecuentes de familias interesadas en inscribir alumnos.</p>
+                        </div>
+                      </div>
+
+                      {/* CONTROLES DE ADMISIONES (ABRIR/CERRAR/AÑO ESCOLAR) */}
+                      <div className="bg-neutral-900/60 p-5 rounded-2xl border border-neutral-800 space-y-4">
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 text-left">
+                          <div>
+                            <span className="text-[10px] uppercase tracking-wider font-bold text-[#D4AF37]">Estado actual del proceso de Admisiones</span>
+                            <div className="flex items-center space-x-2.5 mt-1">
+                              <span className={`h-2.5 w-2.5 rounded-full ${webContent.admissions?.isOpen !== false ? 'bg-emerald-500 animate-pulse' : 'bg-red-500'}`} />
+                              <span className="text-xs font-bold text-neutral-200">
+                                {webContent.admissions?.isOpen !== false 
+                                  ? `Admisiones ABIERTAS para el Año Escolar ${webContent.admissions?.schoolYear || '2026-2027'}` 
+                                  : 'Admisiones CERRADAS (La página de admisiones pública mostrará "no admisiones disponibles")'
+                                }
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center space-x-2.5 shrink-0">
+                            {webContent.admissions?.isOpen !== false ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSchoolYearInput(webContent.admissions?.schoolYear || '2026-2027');
+                                    setShowSchoolYearModal(true);
+                                  }}
+                                  className="bg-neutral-850 hover:bg-neutral-800 text-neutral-200 border border-neutral-750 text-[10px] font-bold uppercase tracking-wider px-3.5 py-2.5 rounded-xl transition-all cursor-pointer"
+                                >
+                                  Editar Año Escolar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    triggerConfirm(
+                                      'Cerrar Convocatoria de Admisiones',
+                                      '¿Está seguro de que desea cerrar las admisiones? En la página principal se informará que no hay admisiones disponibles.',
+                                      () => {
+                                        const updated = { ...webContent };
+                                        if (!updated.admissions) updated.admissions = {};
+                                        updated.admissions.isOpen = false;
+                                        setWebContent(updated);
+                                        showNotification('Se han cerrado las admisiones de manera formal.', 'success');
+                                      }
+                                    );
+                                  }}
+                                  className="bg-red-650 hover:bg-red-600 text-white text-[10px] font-bold uppercase tracking-wider px-3.5 py-2.5 rounded-xl transition-all cursor-pointer"
+                                >
+                                  Cerrar Admisiones
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSchoolYearInput(webContent.admissions?.schoolYear || '2026-2027');
+                                  setShowSchoolYearModal(true);
+                                }}
+                                className="bg-[#D4AF37] hover:bg-[#F3D065] text-neutral-950 text-[10px] font-bold uppercase tracking-wider px-3.5 py-2.5 rounded-xl transition-all cursor-pointer"
+                              >
+                                Abrir Nuevas Admisiones
+                              </button>
+                            )}
+                          </div>
+                        </div>
                       </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -5846,19 +8243,84 @@ service cloud.firestore {
                         </div>
                       </div>
 
-                      <div>
-                        <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Requisitos de Inscripción Obligatorios (Uno por línea)</label>
-                        <textarea
-                          rows={6}
-                          value={webContent.admissions?.requirements?.join('\n') || ''}
-                          onChange={(e) => {
-                            const updated = { ...webContent };
-                            updated.admissions.requirements = e.target.value.split('\n');
-                            setWebContent(updated);
-                          }}
-                          className="w-full bg-neutral-905 border border-neutral-800 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#D4AF37] text-white font-mono leading-relaxed resize-none"
-                          placeholder="Coloque un requisito en cada línea..."
-                        />
+                      {/* Documentos y Requisitos de Inscripción */}
+                      <div className="bg-neutral-900/30 p-5 rounded-2xl border border-neutral-800/80 space-y-4">
+                        <div className="flex justify-between items-center border-b border-neutral-800/50 pb-2">
+                          <div>
+                            <span className="text-[10px] font-bold uppercase tracking-widest text-[#D4AF37] block">Documentos y Requisitos de Inscripción</span>
+                            <p className="text-[10px] text-neutral-500 font-light mt-0.5">Gestione la lista de documentos indispensables para formalizar el expediente.</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const updated = { ...webContent };
+                              if (!updated.admissions) updated.admissions = {};
+                              if (!updated.admissions.requirements) updated.admissions.requirements = [];
+                              updated.admissions.requirements.push('Nuevo documento o requisito...');
+                              setWebContent(updated);
+                            }}
+                            className="bg-[#102A43] hover:bg-[#243B53] text-white border border-neutral-800 text-[10px] font-bold uppercase tracking-wider px-3 py-2 rounded-xl flex items-center space-x-1 transition-all"
+                          >
+                            <Plus className="h-3.5 w-3.5 text-[#D4AF37]" />
+                            <span>Añadir Requisito</span>
+                          </button>
+                        </div>
+
+                        <div className="space-y-2">
+                          {(webContent.admissions?.requirements || []).map((reqItem: string, idx: number) => (
+                            <div key={idx} className="flex items-center space-x-2 bg-neutral-950/40 p-2 rounded-xl border border-neutral-800/60 animate-fade-in">
+                              <span className="text-[10px] font-bold text-[#D4AF37] w-6 text-center">{idx + 1}</span>
+                              <input
+                                type="text"
+                                value={reqItem || ''}
+                                onChange={(e) => {
+                                  const updated = { ...webContent };
+                                  updated.admissions.requirements[idx] = e.target.value;
+                                  setWebContent(updated);
+                                }}
+                                className="flex-1 bg-neutral-900 border border-neutral-850 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                    const updated = { ...webContent };
+                                    updated.admissions.requirements = updated.admissions.requirements.filter((_: any, i: number) => i !== idx);
+                                    setWebContent(updated);
+                                }}
+                                className="p-1.5 text-red-400 hover:text-red-300 hover:bg-red-950/20 rounded-lg transition-colors"
+                                title="Eliminar Requisito"
+                              >
+                                <Trash className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                          {(webContent.admissions?.requirements || []).length === 0 && (
+                            <div className="text-center py-6 text-neutral-500 text-xs font-light">
+                              No hay requisitos definidos. Pulse "Añadir Requisito" para crear uno.
+                            </div>
+                          )}
+                        </div>
+
+                        <details className="group border border-neutral-800/50 rounded-xl bg-neutral-950/20 overflow-hidden">
+                          <summary className="list-none flex items-center justify-between p-3 cursor-pointer select-none text-[10px] font-bold uppercase tracking-wider text-neutral-400 hover:text-white transition-colors">
+                            <span>Edición Rápida en Lote (Copiar / Pegar lista)</span>
+                            <ChevronDown className="h-4 w-4 transform group-open:rotate-180 transition-transform duration-200" />
+                          </summary>
+                          <div className="p-3 border-t border-neutral-850 space-y-2 bg-neutral-950/60">
+                            <p className="text-[10px] text-neutral-500 font-light">Coloque un requisito en cada línea para importarlos masivamente.</p>
+                            <textarea
+                              rows={5}
+                              value={webContent.admissions?.requirements?.join('\n') || ''}
+                              onChange={(e) => {
+                                const updated = { ...webContent };
+                                updated.admissions.requirements = e.target.value.split('\n').filter(line => line.trim() !== '');
+                                setWebContent(updated);
+                              }}
+                              className="w-full bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#D4AF37] text-white font-mono leading-relaxed resize-none"
+                              placeholder="Coloque un requisito en cada línea..."
+                            />
+                          </div>
+                        </details>
                       </div>
 
                       {/* FAQs manager */}
@@ -5922,7 +8384,7 @@ service cloud.firestore {
                               if (!updated.admissions.faqs) updated.admissions.faqs = [];
                               updated.admissions.faqs.push({
                                 q: "¿Cuál es el horario de clases de la institución?",
-                                a: "Las clases presenciales inician solemnemente a las 07:30 AM y culminan a las 02:30 PM de lunes a viernes."
+                                a: "Las clases presenciales inician solemnemente a las 07:00 AM y culminan a las 03:30 PM de lunes a viernes."
                               });
                               setWebContent(updated);
                             }}
@@ -7115,6 +9577,71 @@ service cloud.firestore {
         </div>
       )}
 
+      {/* MODAL: Configurar Año Escolar para Admisiones */}
+      {showSchoolYearModal && (
+        <div className="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center p-4">
+          <div className="bg-neutral-950 border border-neutral-800 rounded-3xl max-w-md w-full p-6 space-y-6 shadow-2xl animate-fade-in">
+            <div className="space-y-2 text-left">
+              <span className="text-[#D4AF37] text-[10px] uppercase tracking-widest font-bold block">Configuración de Período</span>
+              <h3 className="font-display text-base font-bold text-neutral-100 tracking-wide">
+                Año Escolar para Admisiones
+              </h3>
+              <p className="text-xs text-neutral-400 leading-relaxed font-light">
+                Por favor ingrese el año escolar o ciclo lectivo aplicable para esta convocatoria de admisiones (ej: 2026-2027, Año 2026, etc.). Las admisiones se habilitarán automáticamente con este período.
+              </p>
+            </div>
+
+            <div className="space-y-2 text-left">
+              <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Año Escolar o Período</label>
+              <input
+                type="text"
+                value={schoolYearInput}
+                onChange={(e) => setSchoolYearInput(e.target.value)}
+                placeholder="Ej. 2026-2027"
+                className="w-full bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2.5 text-xs focus:outline-none focus:border-[#D4AF37] text-white font-medium"
+                autoFocus
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    const btn = document.getElementById('save-school-year-btn');
+                    if (btn) btn.click();
+                  }
+                }}
+              />
+            </div>
+
+            <div className="flex justify-end space-x-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowSchoolYearModal(false)}
+                className="bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-400 hover:text-white font-bold text-[10px] uppercase tracking-wider px-4 py-2.5 rounded-xl transition-all cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                id="save-school-year-btn"
+                onClick={() => {
+                  if (!schoolYearInput.trim()) {
+                    showNotification('Debe ingresar un año escolar válido.', 'error');
+                    return;
+                  }
+                  const updated = { ...webContent };
+                  if (!updated.admissions) updated.admissions = {};
+                  updated.admissions.isOpen = true;
+                  updated.admissions.schoolYear = schoolYearInput;
+                  setWebContent(updated);
+                  setShowSchoolYearModal(false);
+                  showNotification(`Admisiones HABILITADAS para el año escolar ${schoolYearInput}. Presione "Guardar Cambios de la Web" para publicar.`, 'success');
+                }}
+                className="bg-[#D4AF37] hover:bg-[#F3D065] text-neutral-950 font-bold text-[10px] uppercase tracking-wider px-5 py-2.5 rounded-xl transition-all cursor-pointer"
+              >
+                Habilitar y Guardar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* MODAL: Nueva Observación de Conducta y Disciplina (Maestro) */}
       {showDisciplineModal && selectedDiscStudent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
@@ -7235,6 +9762,349 @@ service cloud.firestore {
                 Enviar Reporte
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal for adding/editing user - Rendered at root level for fixed top floating */}
+      {showUserModal && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-start justify-center p-4 pt-8 sm:pt-16 md:pt-24 z-[9999] overflow-y-auto text-neutral-900">
+          <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl relative flex flex-col overflow-hidden text-neutral-900 my-4">
+            <div className="p-8 pb-3 border-b border-neutral-100">
+              <h3 className="font-display font-bold text-lg text-[#5A2D1A]">
+                {editingUserId ? 'Editar Datos de Usuario' : 'Registrar Nuevo Usuario Escolar'}
+              </h3>
+            </div>
+            
+            <form onSubmit={handleSaveUser} className="flex-1 flex flex-col overflow-hidden">
+              <div className="flex-grow p-8 py-4 space-y-4 pr-6 overflow-y-auto max-h-[60vh]">
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Nombre Completo</label>
+                    <input type="text" required value={userForm.nombreCompleto} onChange={(e) => handleNombreCompletoChange(e.target.value)} className="w-full bg-neutral-50 border border-neutral-100 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[#5A2D1A]" placeholder="Ej. Camila Mercedes" />
+                  </div>
+                  <div>
+                    <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Nombre de Usuario</label>
+                    <input 
+                      type="text" 
+                      required 
+                      value={userForm.username} 
+                      onChange={(e) => {
+                        const newUsername = e.target.value;
+                        setUserForm(prev => ({
+                          ...prev,
+                          username: newUsername,
+                          ...(editingUserId ? {} : { password: newUsername })
+                        }));
+                      }} 
+                      className="w-full bg-neutral-50 border border-neutral-100 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[#5A2D1A]" 
+                      placeholder="Ej. camila1" 
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Rol de Acceso</label>
+                    <select 
+                      value={userForm.role} 
+                      onChange={(e) => {
+                        const newRole = e.target.value as any;
+                        const currentPhoto = userForm.fotografia;
+                        const isDefault = !currentPhoto || 
+                          currentPhoto.startsWith('data:image/svg+xml') || 
+                          currentPhoto.includes('unsplash.com') ||
+                          currentPhoto === '';
+                        
+                        setUserForm({
+                          ...userForm,
+                          role: newRole,
+                          fotografia: isDefault ? getDefaultAvatarForRole(newRole) : currentPhoto
+                        });
+                      }} 
+                      className="w-full bg-neutral-50 border border-neutral-100 rounded-lg px-3 py-2 text-xs focus:outline-none"
+                    >
+                      <option value="estudiante">Estudiante</option>
+                      <option value="padre">Padre / Tutor</option>
+                      <option value="docente">Docente</option>
+                      <option value="director">Director</option>
+                      <option value="admin">Administrador</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Cédula / Matrícula</label>
+                    <input type="text" value={userForm.matricula} onChange={(e) => setUserForm({...userForm, matricula: e.target.value})} className="w-full bg-neutral-50 border border-neutral-100 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[#5A2D1A]" placeholder="Ej. MAT-2026-003" />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Correo Electrónico</label>
+                    <input type="email" value={userForm.correo} onChange={(e) => setUserForm({...userForm, correo: e.target.value})} className="w-full bg-neutral-50 border border-neutral-100 rounded-lg px-3 py-2 text-xs focus:outline-none" placeholder="Ej. correo@gmail.com" />
+                  </div>
+                  <div>
+                    <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Teléfono</label>
+                    <input 
+                      type="text" 
+                      value={userForm.telefono} 
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/\D/g, '').substring(0, 10);
+                        let formatted = digits;
+                        if (digits.length > 3 && digits.length <= 6) {
+                          formatted = `${digits.substring(0, 3)}-${digits.substring(3)}`;
+                        } else if (digits.length > 6) {
+                          formatted = `${digits.substring(0, 3)}-${digits.substring(3, 6)}-${digits.substring(6)}`;
+                        }
+                        setUserForm({...userForm, telefono: formatted});
+                      }} 
+                      className="w-full bg-neutral-50 border border-neutral-100 rounded-lg px-3 py-2 text-xs focus:outline-none" 
+                      placeholder="Ej. 849-633-1428" 
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Contraseña de Acceso</label>
+                    <div className="relative">
+                      <input 
+                        type={showPassword ? "text" : "password"} 
+                        value={userForm.password || ''} 
+                        onChange={(e) => setUserForm({...userForm, password: e.target.value})} 
+                        className="w-full bg-neutral-50 border border-neutral-100 rounded-lg pl-3 pr-10 py-2 text-xs focus:outline-none focus:border-[#5A2D1A]" 
+                        placeholder="Dejar vacío para usar predeterminada" 
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600 focus:outline-none"
+                      >
+                        {showPassword ? <EyeOff className="h-4.5 w-4.5" /> : <Eye className="h-4.5 w-4.5" />}
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block mb-1">Sexo / Género</label>
+                    <select value={userForm.sexo || 'Masculino'} onChange={(e) => setUserForm({...userForm, sexo: e.target.value as any})} className="w-full bg-neutral-50 border border-neutral-100 rounded-lg px-3 py-2 text-xs focus:outline-none">
+                      <option value="Masculino">Masculino</option>
+                      <option value="Femenino">Femenino</option>
+                    </select>
+                  </div>
+                </div>
+
+                {userForm.role === 'docente' && (
+                  <div className="bg-amber-50/50 border border-amber-100 p-4 rounded-2xl space-y-3 mt-2 text-neutral-900">
+                    <div className="flex justify-between items-center">
+                      <label className="text-[10px] uppercase tracking-wider text-amber-950 font-bold block">
+                        Asignatura Impartida (Especialidad del Docente)
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUserForm({
+                            ...userForm,
+                            familiaTecnica: 'General',
+                            especialidad: OFFICIAL_ACADEMIC_SUBJECT_NAMES[0]
+                          });
+                        }}
+                        className={`py-1.5 px-2 rounded-lg text-[10px] font-bold uppercase tracking-wider border transition-all ${
+                          !userForm.familiaTecnica || userForm.familiaTecnica === 'General' || userForm.familiaTecnica === 'Ninguna'
+                            ? 'bg-[#5A2D1A] text-white border-[#5A2D1A]'
+                            : 'bg-white text-neutral-600 border-neutral-200'
+                        }`}
+                      >
+                        Académica / General
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUserForm({
+                            ...userForm,
+                            familiaTecnica: 'Informatica',
+                            especialidad: OFFICIAL_TECHNICAL_SUBJECTS.Informatica['4to'][0]
+                          });
+                        }}
+                        className={`py-1.5 px-2 rounded-lg text-[10px] font-bold uppercase tracking-wider border transition-all ${
+                          userForm.familiaTecnica === 'Informatica' || userForm.familiaTecnica === 'Comercio' || userForm.familiaTecnica === 'Comercio y Mercadeo'
+                            ? 'bg-[#5A2D1A] text-white border-[#5A2D1A]'
+                            : 'bg-white text-neutral-600 border-neutral-200'
+                        }`}
+                      >
+                        Técnico Profesional
+                      </button>
+                    </div>
+
+                    {(!userForm.familiaTecnica || userForm.familiaTecnica === 'General' || userForm.familiaTecnica === 'Ninguna') ? (
+                      <div className="space-y-2">
+                        <select
+                          value={userForm.especialidad || ''}
+                          onChange={(e) => setUserForm({ ...userForm, especialidad: e.target.value })}
+                          className="w-full bg-white border border-neutral-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[#5A2D1A]"
+                        >
+                          <option value="">-- Seleccionar Asignatura Académica --</option>
+                          {OFFICIAL_ACADEMIC_SUBJECT_NAMES.map(subjName => (
+                            <option key={subjName} value={subjName}>{subjName}</option>
+                          ))}
+                        </select>
+
+                        {(userForm.especialidad && userForm.especialidad.toLowerCase().includes('naturaleza')) && (
+                          <div className="pt-1">
+                            <label className="text-[9px] uppercase tracking-wider text-amber-900 font-bold block mb-1">
+                              Sub-área / Especialidad de Ciencias de la Naturaleza
+                            </label>
+                            <select
+                              value={userForm.especialidad.includes(' - ') ? userForm.especialidad.split(' - ')[1] : ''}
+                              onChange={(e) => {
+                                const area = e.target.value;
+                                setUserForm({
+                                  ...userForm,
+                                  especialidad: area ? `Ciencias de la Naturaleza - ${area}` : 'Ciencias de la Naturaleza'
+                                });
+                              }}
+                              className="w-full bg-white border border-neutral-200 rounded-lg px-3 py-1.5 text-xs focus:outline-none"
+                            >
+                              <option value="">General (Ciencias de la Naturaleza)</option>
+                              {NATURAL_SCIENCE_AREAS.map(area => (
+                                <option key={area} value={area}>{area}</option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        <div>
+                          <label className="text-[9px] uppercase tracking-wider text-amber-900 font-bold block mb-1">Familia Técnica Asignada</label>
+                          <select
+                            value={userForm.familiaTecnica === 'Comercio' ? 'Comercio y Mercadeo' : userForm.familiaTecnica}
+                            onChange={(e) => {
+                              const fam = e.target.value as 'Informatica' | 'Comercio y Mercadeo';
+                              setUserForm({
+                                ...userForm,
+                                familiaTecnica: fam,
+                                especialidad: fam === 'Informatica' ? 'Informática' : 'Comercio y Mercadeo'
+                              });
+                            }}
+                            className="w-full bg-white border border-neutral-200 rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[#5A2D1A]"
+                          >
+                            <option value="Informatica">Informática (Desarrollo y Administración de Aplicaciones Informáticas)</option>
+                            <option value="Comercio y Mercadeo">Comercio y Mercadeo (Gestión Administrativa y Tributaria)</option>
+                          </select>
+                        </div>
+
+                        <div className="bg-amber-100/60 border border-amber-200/80 p-3 rounded-xl text-[11px] text-amber-950 flex items-start space-x-2">
+                          <CheckCircle2 className="h-4 w-4 text-amber-800 shrink-0 mt-0.5" />
+                          <div>
+                            <span className="font-bold block">Acceso Multi-Módulo Habilitado</span>
+                            El docente de <strong className="font-semibold">{userForm.familiaTecnica === 'Informatica' ? 'Informática' : 'Comercio y Mercadeo'}</strong> podrá seleccionar e impartir cualquiera de los módulos disponibles en 4.º, 5.º y 6.º grado según el curso seleccionado.
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {userForm.role === 'padre' && (
+                  <div className="bg-neutral-50 border border-neutral-200 p-4 rounded-2xl space-y-2 mt-2">
+                    <label className="text-[10px] uppercase tracking-wider text-neutral-500 font-bold block mb-1">
+                      Asignar Hijo(s) / Estudiante(s) Vinculado(s)
+                    </label>
+                    <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                      {users.filter(u => u.role === 'estudiante').map(student => {
+                        const isChecked = (userForm.estudiantesVinculadosIds || []).includes(student.id);
+                        return (
+                          <label key={student.id} className="flex items-center space-x-2.5 text-xs cursor-pointer hover:bg-neutral-100 p-1 rounded-lg">
+                            <input 
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={(e) => {
+                                const currentIds = userForm.estudiantesVinculadosIds || [];
+                                let nextIds;
+                                if (e.target.checked) {
+                                  nextIds = [...currentIds, student.id];
+                                } else {
+                                  nextIds = currentIds.filter(id => id !== student.id);
+                                }
+                                setUserForm({ ...userForm, estudiantesVinculadosIds: nextIds });
+                              }}
+                              className="rounded border-neutral-300 text-[#5A2D1A] focus:ring-[#5A2D1A] h-3.5 w-3.5"
+                            />
+                            <div className="flex items-center space-x-2">
+                              <img 
+                                src={getUserPhoto(student.fotografia, student.role)} 
+                                srcSet={getUserPhoto(student.fotografia, student.role)}
+                                alt={student.nombreCompleto} 
+                                className="w-5 h-5 rounded-full object-cover" 
+                              />
+                              <span className="font-semibold text-neutral-800">{student.nombreCompleto}</span>
+                              <span className="text-[10px] text-neutral-400 font-mono">({student.matricula || 'S/M'})</span>
+                            </div>
+                          </label>
+                        );
+                      })}
+                      {users.filter(u => u.role === 'estudiante').length === 0 && (
+                        <span className="text-xs text-neutral-400 italic block">No hay estudiantes creados en el sistema.</span>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-2 border-t border-neutral-100 pt-4 mt-2">
+                  <label className="text-[9px] uppercase tracking-wider text-neutral-400 font-bold block">Fotografía del Usuario</label>
+                  <div className="flex items-center space-x-4">
+                    <img 
+                      src={getUserPhoto(userForm.fotografia, userForm.role || 'estudiante')} 
+                      alt="Previsualización" 
+                      className="w-12 h-12 rounded-full object-cover border border-neutral-200 shrink-0" 
+                      referrerPolicy="no-referrer"
+                    />
+                    <div className="flex-1 space-y-1.5">
+                      <div className="flex items-center space-x-2">
+                        <input 
+                          type="file" 
+                          accept="image/*" 
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) {
+                              const reader = new FileReader();
+                              reader.onloadend = () => {
+                                setUserForm({ ...userForm, fotografia: reader.result as string });
+                                showNotification('Fotografía cargada correctamente.', 'success');
+                              };
+                              reader.readAsDataURL(file);
+                            }
+                          }}
+                          className="hidden" 
+                          id="user-photo-upload"
+                        />
+                        <label 
+                          htmlFor="user-photo-upload" 
+                          className="inline-block bg-neutral-100 hover:bg-neutral-200 text-neutral-700 font-semibold text-[10px] uppercase tracking-wider px-3 py-2 rounded-lg cursor-pointer transition-colors border border-neutral-200"
+                        >
+                          Subir Archivo de Imagen
+                        </label>
+                      </div>
+                      <input 
+                        type="text" 
+                        value={userForm.fotografia || ''} 
+                        onChange={(e) => setUserForm({ ...userForm, fotografia: e.target.value })} 
+                        placeholder="O pegue una dirección URL de imagen aquí..." 
+                        className="w-full bg-neutral-50 border border-neutral-100 rounded-lg px-2.5 py-1.5 text-[10px] focus:outline-none focus:border-[#5A2D1A]"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+              </div>
+
+              <div className="flex justify-end space-x-3 p-8 pt-4 border-t border-neutral-100 bg-neutral-50/50 mt-auto">
+                <button type="button" onClick={() => setShowUserModal(false)} className="px-5 py-2.5 rounded-lg text-xs font-semibold uppercase tracking-wider bg-neutral-100 hover:bg-neutral-200 transition-colors">Cancelar</button>
+                <button type="submit" className="px-5 py-2.5 rounded-lg text-xs font-bold uppercase tracking-wider bg-[#5A2D1A] text-white hover:bg-[#7D4229] transition-colors shadow-md">Guardar Cambios</button>
+              </div>
+            </form>
           </div>
         </div>
       )}

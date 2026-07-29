@@ -65,7 +65,7 @@ export default function PascualBot() {
   ];
 
   return (
-    <div className="fixed bottom-6 right-6 z-50 font-sans text-left">
+    <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50 font-sans text-left">
       {/* Floating Action Button */}
       {!isOpen && (
         <button
@@ -85,7 +85,7 @@ export default function PascualBot() {
       {/* Floating Chat Window */}
       {isOpen && (
         <div 
-          className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl shadow-2xl w-[360px] sm:w-[380px] h-[520px] flex flex-col overflow-hidden animate-fade-in"
+          className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl shadow-2xl fixed bottom-4 right-4 left-4 sm:left-auto sm:right-6 sm:bottom-6 w-auto sm:w-[380px] max-w-[calc(100vw-2rem)] h-[480px] sm:h-[520px] flex flex-col overflow-hidden animate-fade-in"
           id="duartebot-panel"
         >
           {/* Header */}

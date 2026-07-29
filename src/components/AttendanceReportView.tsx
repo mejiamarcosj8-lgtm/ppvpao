@@ -5,6 +5,7 @@ import {
   Download, Trash2, FileDown
 } from 'lucide-react';
 import { User as UserType, Course, Subject, Attendance } from '../types';
+import { getCourseFullName } from '../utils/courseUtils';
 // @ts-ignore
 import logoDuarte from '../assets/images/logo_ppvpa_1783806650263.jpg';
 // @ts-ignore
@@ -29,6 +30,42 @@ export default function AttendanceReportView({
   syncData,
   showNotification
 }: AttendanceReportViewProps) {
+  const [logoBase64, setLogoBase64] = useState<string>('');
+  const [logoCupulaBase64, setLogoCupulaBase64] = useState<string>('');
+
+  useEffect(() => {
+    fetch(logoDuarte)
+      .then(res => {
+        if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
+        return res.blob();
+      })
+      .then(blob => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (typeof reader.result === 'string') {
+            setLogoBase64(reader.result);
+          }
+        };
+        reader.readAsDataURL(blob);
+      })
+      .catch(err => {
+        console.error('Error converting logo to base64:', err);
+      });
+
+    fetch(logoCupula)
+      .then(res => res.blob())
+      .then(blob => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (typeof reader.result === 'string') {
+            setLogoCupulaBase64(reader.result);
+          }
+        };
+        reader.readAsDataURL(blob);
+      })
+      .catch(err => console.error('Error converting dome logo to base64:', err));
+  }, []);
+
   const today = new Date();
   const maxDateStr = today.toISOString().split('T')[0];
   
@@ -888,7 +925,7 @@ export default function AttendanceReportView({
               <div className="flex items-center space-x-4 text-center md:text-left">
                 {/* Logo of Center */}
                 <img 
-                  src={logoDuarte} 
+                  src={logoBase64 || logoDuarte} 
                   alt="Politécnico Prof. Víctor Pascual Agüero Logo" 
                   className="h-16 w-16 object-contain rounded-xl shrink-0 border border-neutral-100" 
                   referrerPolicy="no-referrer"
@@ -926,7 +963,7 @@ export default function AttendanceReportView({
                   </span>
                 </div>
                 <img 
-                  src={logoCupula} 
+                  src={logoCupulaBase64 || logoCupula} 
                   alt="Sello Dome Politécnico" 
                   className="h-16 w-16 object-contain rounded-xl shrink-0 border border-neutral-100" 
                   referrerPolicy="no-referrer"
@@ -1015,7 +1052,7 @@ export default function AttendanceReportView({
                       const courseStatus = courseAttendanceStatus.find(status => status.courseId === c.id);
                       return (
                         <tr key={c.id} className="border-b border-neutral-100 hover:bg-neutral-50 transition-colors">
-                          <td className="py-2 px-3 font-bold text-neutral-800">{c.nombre}</td>
+                          <td className="py-2 px-3 font-bold text-neutral-800">{getCourseFullName(c)}</td>
                           <td className="py-2 px-3 text-center">{c.totalStudents}</td>
                           <td className="py-2 px-3 text-center text-emerald-800 font-medium">
                             {c.present + c.tardy} ({c.presencePct}%)

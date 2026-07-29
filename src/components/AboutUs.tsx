@@ -23,6 +23,7 @@ interface AboutUsData {
   directorRole: string;
   directorPhoto: string;
   directorMsg: string;
+  directorMessage?: string;
   values: ValueItem[];
   videoUrl?: string;
   videoCover?: string;
@@ -112,7 +113,7 @@ export default function AboutUs() {
     directorName: "Dr. Alejandro Mercedes",
     directorRole: "Director General / Ph.D en Educación",
     directorPhoto: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80",
-    directorMsg: "Estimada comunidad educativa, nos honra darles la bienvenida a este espacio virtual. Nuestra labor diaria se fundamenta en un compromiso irrenunciable con la ciencia, el desarrollo y la excelencia técnica.",
+    directorMsg: "Estimada comunidad educativa, es un honor darles la bienvenida a este espacio virtual. En el Politécnico Profesor Víctor Pascual Agüero trabajamos con compromiso, innovación y excelencia, formando jóvenes con valores, competencias y la preparación necesaria para transformar su futuro y aportar al desarrollo de nuestra sociedad.",
     values: [
       { name: 'Ciencia y Desarrollo', desc: 'Fomentamos el pensamiento científico, la innovación técnica y el progreso industrial de la nación.' },
       { name: 'Excelencia', desc: 'Buscamos el máximo rendimiento académico e intelectual a través de la disciplina y la innovación.' },
@@ -122,68 +123,73 @@ export default function AboutUs() {
   };
 
   return (
-    <section id="nosotros" className="py-24 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 scroll-mt-10 transition-colors duration-300">
+    <section id="nosotros" className="py-28 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 scroll-mt-10 transition-colors duration-500">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         
         {/* Title Block */}
-        <div className="text-center max-w-3xl mx-auto mb-16">
-          <span className="text-[#102A43] dark:text-neutral-300 font-bold text-xs uppercase tracking-widest bg-[#102A43]/5 dark:bg-white/10 px-3 py-1.5 rounded-full inline-block">
+        <div className="text-center max-w-3xl mx-auto mb-20">
+          <span className="text-[#102A43] dark:text-neutral-300 font-bold text-xs uppercase tracking-widest bg-neutral-100 dark:bg-neutral-800 px-4 py-2 rounded-full inline-block">
             {info.title}
           </span>
-          <h2 className="font-display text-3xl sm:text-4xl font-bold mt-4 tracking-tight text-neutral-900 dark:text-white">
+          <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl font-extrabold mt-6 tracking-tight text-neutral-950 dark:text-white leading-tight">
             {info.subtitle}
           </h2>
+          <div className="w-12 h-1 bg-amber-400 mx-auto mt-6 rounded-full" />
         </div>
 
         {/* Quiénes somos & Director Message */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center mb-24">
-          <div className="lg:col-span-7 space-y-6">
-            <h3 className="font-display text-2xl font-bold text-[#102A43] dark:text-white">¿Quiénes Somos?</h3>
-            <p className="text-neutral-600 dark:text-neutral-300 leading-relaxed font-light">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-16 items-start mb-24">
+          <div className="lg:col-span-7 space-y-8">
+            <h3 className="font-display text-2xl lg:text-3xl font-bold text-[#102A43] dark:text-white">¿Quiénes Somos?</h3>
+            <p className="text-neutral-600 dark:text-neutral-300 text-sm lg:text-base leading-relaxed font-light">
               {info.whoWeAre}
             </p>
             
-            <div className="border-l-4 border-[#102A43] pl-4 bg-neutral-50 dark:bg-neutral-800/40 py-3 pr-2 rounded-r-lg">
-              <span className="text-sm font-semibold text-[#102A43] dark:text-white block">Nuestra Filosofía</span>
-              <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1 font-light italic">
+            <div className="border-l-4 border-amber-400 pl-6 bg-neutral-50 dark:bg-neutral-850 py-4 pr-4 rounded-r-2xl shadow-xs">
+              <span className="text-xs uppercase tracking-wider font-bold text-[#102A43] dark:text-amber-400 block mb-1">Nuestra Filosofía</span>
+              <p className="text-sm text-neutral-700 dark:text-neutral-300 mt-1 font-light italic leading-relaxed">
                 &ldquo;{info.philosophy}&rdquo;
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-              <div className="flex items-start space-x-3">
-                <CheckCircle className="h-5 w-5 text-[#102A43] dark:text-white mt-0.5 shrink-0" />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4">
+              <div className="flex items-start space-x-4 p-4 rounded-xl hover:bg-neutral-50 dark:hover:bg-neutral-850/55 transition-colors duration-300">
+                <div className="bg-[#102A43]/5 dark:bg-white/5 p-2 rounded-lg shrink-0">
+                  <CheckCircle className="h-5 w-5 text-amber-500" />
+                </div>
                 <div>
-                  <span className="text-sm font-bold text-neutral-800 dark:text-neutral-200">Acreditación Nacional</span>
-                  <p className="text-xs text-neutral-500 dark:text-neutral-400 font-light">Avalados por el Ministerio de Educación con categoría de Excelencia Técnico-Profesional.</p>
+                  <span className="text-sm font-bold text-neutral-800 dark:text-neutral-200 block">Acreditación Nacional</span>
+                  <p className="text-xs text-neutral-500 dark:text-neutral-400 font-light mt-0.5 leading-relaxed">Avalados por el Ministerio de Educación con categoría de Excelencia Técnico-Profesional.</p>
                 </div>
               </div>
-              <div className="flex items-start space-x-3">
-                <CheckCircle className="h-5 w-5 text-[#102A43] dark:text-white mt-0.5 shrink-0" />
+              <div className="flex items-start space-x-4 p-4 rounded-xl hover:bg-neutral-50 dark:hover:bg-neutral-850/55 transition-colors duration-300">
+                <div className="bg-[#102A43]/5 dark:bg-white/5 p-2 rounded-lg shrink-0">
+                  <CheckCircle className="h-5 w-5 text-amber-500" />
+                </div>
                 <div>
-                  <span className="text-sm font-bold text-neutral-800 dark:text-neutral-200">Docentes Certificados</span>
-                  <p className="text-xs text-neutral-500 dark:text-neutral-400 font-light">Cuerpo docente especializado en ingenierías, tecnologías y pedagogía técnica.</p>
+                  <span className="text-sm font-bold text-neutral-800 dark:text-neutral-200 block">Docentes Certificados</span>
+                  <p className="text-xs text-neutral-500 dark:text-neutral-400 font-light mt-0.5 leading-relaxed">Cuerpo docente especializado en ingenierías, tecnologías y pedagogía técnica.</p>
                 </div>
               </div>
             </div>
           </div>
 
           {/* Director Card with Photo */}
-          <div className="lg:col-span-5 bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-100 dark:border-neutral-800 rounded-2xl p-6 shadow-sm">
-            <div className="flex items-center space-x-4 mb-4">
+          <div className="lg:col-span-5 bg-neutral-50 dark:bg-neutral-950 border border-neutral-100 dark:border-neutral-800 rounded-3xl p-8 shadow-sm hover:shadow-md transition-shadow duration-300">
+            <div className="flex items-center space-x-5 mb-6">
               <img 
                 src={info.directorPhoto} 
                 alt={`Director ${info.directorName}`} 
-                className="w-16 h-16 rounded-full object-cover border-2 border-[#102A43] shadow-sm shrink-0"
+                className="w-18 h-18 rounded-full object-cover border-2 border-amber-400 shadow-md shrink-0"
                 referrerPolicy="no-referrer"
               />
               <div>
-                <h4 className="font-display font-bold text-[#102A43] dark:text-white text-lg">{info.directorName}</h4>
-                <p className="text-xs text-neutral-500 dark:text-neutral-400 font-medium">{info.directorRole}</p>
+                <h4 className="font-display font-bold text-[#102A43] dark:text-white text-lg block leading-tight">{info.directorName}</h4>
+                <p className="text-xs text-neutral-400 mt-1 font-medium font-sans">{info.directorRole}</p>
               </div>
             </div>
-            <div className="text-xs text-neutral-600 dark:text-neutral-300 leading-relaxed font-light italic">
-              &ldquo;{info.directorMsg}&rdquo;
+            <div className="text-neutral-600 dark:text-neutral-300 text-xs sm:text-sm leading-relaxed font-light italic pl-4 border-l border-neutral-200 dark:border-neutral-800">
+              &ldquo;{info.directorMessage || info.directorMsg}&rdquo;
             </div>
           </div>
         </div>
@@ -192,54 +198,55 @@ export default function AboutUs() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8 mb-24">
           
           {/* Misión */}
-          <div className="bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-200/60 dark:border-neutral-800 hover:border-[#102A43]/30 dark:hover:border-white/30 p-8 rounded-2xl transition-all duration-300">
-            <div className="bg-[#102A43] dark:bg-neutral-800 w-12 h-12 rounded-xl flex items-center justify-center text-white mb-6 shadow-md">
-              <Target className="h-6 w-6 text-white" />
+          <div className="bg-neutral-50 dark:bg-neutral-950 border border-neutral-200/50 dark:border-neutral-800 hover:border-amber-400/30 dark:hover:border-amber-400/30 p-8 rounded-3xl transition-all duration-300 group hover:-translate-y-1 hover:shadow-md">
+            <div className="bg-[#102A43] dark:bg-neutral-900 w-12 h-12 rounded-2xl flex items-center justify-center text-white mb-6 shadow-md transition-transform duration-300 group-hover:scale-110">
+              <Target className="h-5 w-5 text-amber-400" />
             </div>
-            <h4 className="font-display font-bold text-lg text-[#102A43] dark:text-white">Nuestra Misión</h4>
-            <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-300 leading-relaxed font-light">
+            <h4 className="font-display font-bold text-lg text-neutral-900 dark:text-white">Nuestra Misión</h4>
+            <p className="mt-4 text-xs sm:text-sm text-neutral-600 dark:text-neutral-300 leading-relaxed font-light">
               {info.mission}
             </p>
           </div>
 
           {/* Visión */}
-          <div className="bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-200/60 dark:border-neutral-800 hover:border-[#102A43]/30 dark:hover:border-white/30 p-8 rounded-2xl transition-all duration-300">
-            <div className="bg-[#102A43] dark:bg-neutral-800 w-12 h-12 rounded-xl flex items-center justify-center text-white mb-6 shadow-md">
-              <Eye className="h-6 w-6 text-white" />
+          <div className="bg-neutral-50 dark:bg-neutral-950 border border-neutral-200/50 dark:border-neutral-800 hover:border-amber-400/30 dark:hover:border-amber-400/30 p-8 rounded-3xl transition-all duration-300 group hover:-translate-y-1 hover:shadow-md">
+            <div className="bg-[#102A43] dark:bg-neutral-900 w-12 h-12 rounded-2xl flex items-center justify-center text-white mb-6 shadow-md transition-transform duration-300 group-hover:scale-110">
+              <Eye className="h-5 w-5 text-amber-400" />
             </div>
-            <h4 className="font-display font-bold text-lg text-[#102A43] dark:text-white">Nuestra Visión</h4>
-            <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-300 leading-relaxed font-light">
+            <h4 className="font-display font-bold text-lg text-neutral-900 dark:text-white">Nuestra Visión</h4>
+            <p className="mt-4 text-xs sm:text-sm text-neutral-600 dark:text-neutral-300 leading-relaxed font-light">
               {info.vision}
             </p>
           </div>
 
           {/* Historia */}
-          <div className="bg-neutral-50 dark:bg-neutral-800/40 border border-neutral-200/60 dark:border-neutral-800 hover:border-[#102A43]/30 dark:hover:border-white/30 p-8 rounded-2xl transition-all duration-300">
-            <div className="bg-[#102A43] dark:bg-neutral-800 w-12 h-12 rounded-xl flex items-center justify-center text-white mb-6 shadow-md">
-              <History className="h-6 w-6 text-white" />
+          <div className="bg-neutral-50 dark:bg-neutral-950 border border-neutral-200/50 dark:border-neutral-800 hover:border-amber-400/30 dark:hover:border-amber-400/30 p-8 rounded-3xl transition-all duration-300 group hover:-translate-y-1 hover:shadow-md">
+            <div className="bg-[#102A43] dark:bg-neutral-900 w-12 h-12 rounded-2xl flex items-center justify-center text-white mb-6 shadow-md transition-transform duration-300 group-hover:scale-110">
+              <History className="h-5 w-5 text-amber-400" />
             </div>
-            <h4 className="font-display font-bold text-lg text-[#102A43] dark:text-white">Nuestra Historia</h4>
-            <p className="mt-3 text-sm text-neutral-600 dark:text-neutral-300 leading-relaxed font-light">
+            <h4 className="font-display font-bold text-lg text-neutral-900 dark:text-white">Nuestra Historia</h4>
+            <p className="mt-4 text-xs sm:text-sm text-neutral-600 dark:text-neutral-300 leading-relaxed font-light">
               {info.history}
             </p>
           </div>
         </div>
 
         {/* Valores Grid */}
-        <div className="bg-[#102A43] dark:bg-neutral-950 text-white rounded-3xl p-8 md:p-12 mb-24 border border-neutral-800 shadow-xl">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-            <div className="lg:col-span-4">
-              <span className="text-neutral-300 font-bold text-xs uppercase tracking-widest block">Pilares Morales</span>
-              <h4 className="font-display text-2xl md:text-3xl font-bold mt-2 tracking-tight">Valores que nos Definen</h4>
-              <p className="text-xs text-neutral-300 mt-4 leading-relaxed font-light">
+        <div className="bg-[#102A43] dark:bg-neutral-950 text-white rounded-3xl p-8 md:p-12 mb-24 border border-neutral-800 shadow-xl relative overflow-hidden">
+          <div className="absolute inset-0 bg-gradient-to-br from-blue-500/5 via-transparent to-amber-500/5 pointer-events-none" />
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center relative z-10">
+            <div className="lg:col-span-4 space-y-4">
+              <span className="text-amber-400 font-bold text-xs uppercase tracking-widest block">Pilares Morales</span>
+              <h4 className="font-display text-2xl md:text-3xl font-extrabold tracking-tight">Valores que nos Definen</h4>
+              <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed font-light">
                 Modelamos el comportamiento de nuestros estudiantes bajo principios éticos sólidos para asegurar que su éxito industrial y tecnológico esté acompañado de una sólida dimensión moral.
               </p>
             </div>
             <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-6">
               {info.values.map((v, idx) => (
-                <div key={idx} className="bg-white/5 border border-white/10 rounded-xl p-5 hover:bg-white/10 transition-colors">
+                <div key={idx} className="bg-white/5 border border-white/5 rounded-2xl p-6 hover:bg-white/10 transition-colors duration-300">
                   <span className="text-sm font-bold text-white block">{v.name}</span>
-                  <p className="text-xs text-neutral-200 mt-1 leading-relaxed font-light">{v.desc}</p>
+                  <p className="text-xs sm:text-sm text-neutral-300 mt-2 leading-relaxed font-light">{v.desc}</p>
                 </div>
               ))}
             </div>

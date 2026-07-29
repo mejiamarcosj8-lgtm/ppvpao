@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { Component } from 'react';
 import { ShieldAlert, BookOpen, Clock, AlertTriangle, ArrowLeft } from 'lucide-react';
 
 interface ErrorPageProps {
@@ -72,3 +72,76 @@ export function MaintenancePage({ onBackToHome }: ErrorPageProps) {
     </div>
   );
 }
+
+interface ErrorBoundaryProps {
+  children: React.ReactNode;
+}
+
+interface ErrorBoundaryState {
+  hasError: boolean;
+  error: Error | null;
+}
+
+export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  public props: ErrorBoundaryProps;
+  public state: ErrorBoundaryState = { hasError: false, error: null };
+
+  constructor(props: ErrorBoundaryProps) {
+    super(props);
+    this.props = props;
+  }
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return { hasError: true, error };
+  }
+
+  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
+    console.error("ErrorBoundary caught an unhandled exception:", error, errorInfo);
+  }
+
+  handleResetAndReload = () => {
+    try {
+      localStorage.removeItem('juan_pablo_duarte_user');
+      sessionStorage.clear();
+    } catch (e) {
+      console.error(e);
+    }
+    window.location.reload();
+  };
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-neutral-950 text-white flex flex-col justify-center items-center p-6 text-center relative overflow-hidden font-sans">
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(212,175,55,0.05),transparent)]" />
+          <div className="relative z-10 max-w-md space-y-6">
+            <div className="bg-amber-950/20 border border-amber-900/30 w-16 h-16 rounded-2xl flex items-center justify-center mx-auto text-[#D4AF37]">
+              <ShieldAlert className="h-8 w-8" />
+            </div>
+            
+            <div className="space-y-2">
+              <span className="text-[10px] font-bold text-[#D4AF37] uppercase tracking-widest font-mono">Actualización del Sistema</span>
+              <h1 className="font-display text-2xl font-bold tracking-tight">Portal en Restablecimiento</h1>
+              <p className="text-xs text-neutral-400 font-light leading-relaxed">
+                Se ha detectado una nueva versión del portal académico o una inconsistencia de datos en su navegador.
+              </p>
+              <p className="text-[11px] text-neutral-500 font-light leading-relaxed">
+                No se preocupe: todos sus registros, notas y turnos de pasantías están guardados de forma totalmente segura.
+              </p>
+            </div>
+
+            <button
+              onClick={this.handleResetAndReload}
+              className="inline-flex items-center space-x-2 bg-[#D4AF37] hover:bg-[#F3D065] text-neutral-950 px-6 py-3 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all shadow-md cursor-pointer"
+            >
+              <span>Restaurar y Actualizar Sistema</span>
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    return this.props.children;
+  }
+}
+

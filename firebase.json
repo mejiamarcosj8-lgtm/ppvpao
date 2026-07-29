@@ -1,0 +1,12 @@
+{
+  "firestore": [
+    {
+      "database": "(default)",
+      "rules": "firestore.rules"
+    },
+    {
+      "database": "ai-studio-politcnicoprofvc-ac74bbd8-f7e9-4f92-b74e-24e711592515",
+      "rules": "firestore.rules"
+    }
+  ]
+}

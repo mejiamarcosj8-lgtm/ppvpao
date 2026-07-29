@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   AlertCircle, Trash, RotateCcw, FileText, CheckCircle, Search, 
   User, Filter, Plus, Calendar, Clock, Download, X, Printer, 
@@ -11,6 +11,7 @@ import {
   FileDown
 } from 'lucide-react';
 import { User as UserType, Course, Observation, Citation, ObservationImportance } from '../types';
+import { getCourseFullName } from '../utils/courseUtils';
 // @ts-ignore
 import logoDuarte from '../assets/images/logo_ppvpa_1783806650263.jpg';
 // @ts-ignore
@@ -35,6 +36,42 @@ export default function DisciplineReportView({
   syncData,
   showNotification
 }: DisciplineReportViewProps) {
+  const [logoBase64, setLogoBase64] = useState<string>('');
+  const [logoCupulaBase64, setLogoCupulaBase64] = useState<string>('');
+
+  useEffect(() => {
+    fetch(logoDuarte)
+      .then(res => {
+        if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
+        return res.blob();
+      })
+      .then(blob => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (typeof reader.result === 'string') {
+            setLogoBase64(reader.result);
+          }
+        };
+        reader.readAsDataURL(blob);
+      })
+      .catch(err => {
+        console.error('Error converting logo to base64:', err);
+      });
+
+    fetch(logoCupula)
+      .then(res => res.blob())
+      .then(blob => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (typeof reader.result === 'string') {
+            setLogoCupulaBase64(reader.result);
+          }
+        };
+        reader.readAsDataURL(blob);
+      })
+      .catch(err => console.error('Error converting dome logo to base64:', err));
+  }, []);
+
   // Filters state
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCourseId, setSelectedCourseId] = useState('');
@@ -699,7 +736,7 @@ export default function DisciplineReportView({
                 >
                   <option value="">Todos los Cursos</option>
                   {courses.map(c => (
-                    <option key={c.id} value={c.id}>{c.nombre}</option>
+                    <option key={c.id} value={c.id}>{getCourseFullName(c)}</option>
                   ))}
                 </select>
               </div>
@@ -1135,7 +1172,7 @@ export default function DisciplineReportView({
               {/* Header */}
               <div className="flex justify-between items-start border-b-2 border-neutral-800 pb-4">
                 <div className="flex items-center space-x-4">
-                  <img src={logoDuarte} alt="Logo PPVPA" className="h-16 w-16 object-contain shrink-0" referrerPolicy="no-referrer" />
+                  <img src={logoBase64 || logoDuarte} alt="Logo PPVPA" className="h-16 w-16 object-contain shrink-0" referrerPolicy="no-referrer" />
                   <div className="space-y-1">
                     <h1 className="font-bold text-lg tracking-wider text-neutral-900 uppercase">Politécnico Prof. Víctor Pascual Agüero</h1>
                     <p className="text-[10px] text-neutral-600 uppercase font-bold tracking-widest font-mono">"Dios • Ciencia • Desarrollo"</p>
@@ -1149,7 +1186,7 @@ export default function DisciplineReportView({
                     </span>
                     <span className="text-[9px] text-neutral-400 block mt-1">Fecha Emisión: {new Date().toLocaleDateString('es-ES')}</span>
                   </div>
-                  <img src={logoCupula} alt="Logo Cúpula" className="h-16 w-16 object-contain shrink-0" referrerPolicy="no-referrer" />
+                  <img src={logoCupulaBase64 || logoCupula} alt="Logo Cúpula" className="h-16 w-16 object-contain shrink-0" referrerPolicy="no-referrer" />
                 </div>
               </div>
 

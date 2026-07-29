@@ -16,7 +16,9 @@ export interface User {
   activo: boolean;
   biografia?: string;
   especialidad?: string; // For teachers
+  familiaTecnica?: 'Informatica' | 'Comercio' | 'Comercio y Mercadeo' | 'General' | 'Ninguna'; // Teacher technical family compatibility
   password?: string; // Optional custom credentials
+  qrValue?: string; // Permanent QR code value
   // Relations
   cursoId?: string; // For students
   seccion?: string; // For students (e.g. 'A', 'B')
@@ -29,21 +31,42 @@ export interface User {
   estudiantesVinculadosIds?: string[]; // For parents, list of student IDs
   esMeritorio?: boolean; // Manual designation by Admin
   motivoMerito?: string; // Optional custom note for the merit badge
+  isCompanySupervisor?: boolean; // For company supervisors
+  companyId?: string; // Associated company ID
 }
+
+export type SalidaOptativa = 'sin_tecnica' | 'Informatica' | 'Comercio' | 'Comercio y Mercadeo';
 
 export interface Course {
   id: string;
-  nombre: string; // e.g. '3.º A'
+  nombre: string; // e.g. '4.º A'
   activo?: boolean;
   nivel?: 'Inicial' | 'Primaria' | 'Secundaria';
   secciones?: string[]; // e.g. ['A', 'B']
+  salidaOptativa?: SalidaOptativa; // 'sin_tecnica' | 'Informatica' | 'Comercio'
+  familiaTecnica?: string;
+  codigoUnico?: string; // e.g. '4A-INFORMATICA', '4A-COMERCIO'
+}
+
+export interface ResultadoAprendizaje {
+  id: string; // e.g. "ra-1", "ra-2"
+  codigo: string; // "RA1", "RA2", ...
+  descripcion: string; // e.g. "Diseñar modelos entidad-relación"
+  calificacion?: number; // 0-100
+  periodo?: string;
+  docenteResponsable?: string;
 }
 
 export interface Subject {
   id: string;
-  nombre: string; // e.g. 'Matemática', 'Lengua Española'
+  nombre: string; // e.g. 'Matemática', 'Ofimática', 'Biología'
   cursoId: string;
   docenteId: string; // Assigned teacher
+  tipo?: 'academica' | 'tecnica';
+  familiaTecnica?: 'Informatica' | 'Comercio';
+  grado?: '4to' | '5to' | '6to' | string;
+  areaNaturaleza?: 'Ciencias Físicas' | 'Biología' | 'Física' | 'Química' | string;
+  resultadosAprendizaje?: ResultadoAprendizaje[];
 }
 
 export interface Grade {
@@ -82,15 +105,29 @@ export interface Grade {
   pc3: number;
   pc4: number;
 
-  // Legacy fields to maintain compatibility where simple lookup is needed
+  // Legacy/Academic fields
   p1: number; // 0-100
   p2: number;
   p3: number;
   p4: number;
+
+  // Technical Subject Outcomes (RA)
+  ras?: ResultadoAprendizaje[];
+  resultadosAprendizaje?: ResultadoAprendizaje[];
+  ra1?: number;
+  ra2?: number;
+  ra3?: number;
+  ra4?: number;
+  ra5?: number;
+  ra6?: number;
+  ra7?: number;
+  ra8?: number;
+  notaFinalTecnica?: number;
   
   examenFinal?: number;
   promedio: number; // Calificación Final del Área
   observaciones?: string;
+  conducta?: string;
   estado: 'Aprobado' | 'Reprobado' | 'Pendiente';
   updatedAt: string;
 }
@@ -179,6 +216,7 @@ export interface SystemConfig {
   calendarioEscolarUrl: string;
   anoEscolar: string; // e.g. "2026-2027"
   periodoActivo: string; // e.g. "P1"
+  formatoBoletinPredeterminado?: 'vertical' | 'horizontal';
 }
 
 export type ObservationImportance = 'Regular' | 'Importante' | 'Muy importante';
@@ -215,4 +253,36 @@ export interface Citation {
   realizada?: boolean;
   opinionOrientador?: string; // AI generated professional opinion of the counselor
 }
+
+export interface Company {
+  id: string;
+  nombre: string;
+  direccion: string;
+  contactoNombre: string;
+  contactoTelefono: string;
+  contactoCorreo: string;
+  minHorasRequeridas: number;
+  accessCode: string;
+  qrValue: string;
+  createdAt: string;
+}
+
+export interface Pasantia {
+  id: string;
+  empresaId: string;
+  empresaNombre: string;
+  estudianteId: string;
+  estudianteNombre: string;
+  matricula: string;
+  cursoNombre: string;
+  fechaInicio: string;
+  minHorasRequeridas: number;
+  horasAcumuladas: number;
+  estado: 'Inactivo' | 'Activo' | 'Pausado' | 'Completado';
+  checkInTime?: string | null;
+  sessionState: 'checked_out' | 'checked_in' | 'paused';
+  horasDiarias: { [date: string]: number };
+  horasSemanales: { [week: string]: number };
+}
+
 
