@@ -981,7 +981,7 @@ const defaultDb = {
     { id: "sbj-soc6", nombre: "Ciencias Sociales VI", cursoId: "crs-6a", docenteId: "usr-doc3" }
   ],
   grades: [
-    // Grades for Juan Pablo Duarte Filho
+    // Grades for Marcos José Mejía
     {
       id: "grd-mat1",
       estudianteId: "usr-stud1",
@@ -1088,44 +1088,7 @@ const defaultDb = {
     { id: "att-5", estudianteId: "usr-stud2", materiaId: "sbj-mat6", materiaNombre: "Matemática VI", fecha: "2026-07-02", estado: "Ausente", observaciones: "Sin justificación." },
     { id: "att-6", estudianteId: "usr-stud2", materiaId: "sbj-mat6", materiaNombre: "Matemática VI", fecha: "2026-07-03", estado: "Excusa", observaciones: "Cita médica reportada." }
   ],
-  tasks: [
-    {
-      id: "tsk-1",
-      titulo: "Ecuaciones Cuadráticas en la Vida Real",
-      descripcion: "Desarrollar un reporte escrito detallando al menos dos problemas cotidianos modelados por ecuaciones cuadráticas. Entregar en PDF.",
-      materiaId: "sbj-mat6",
-      materiaNombre: "Matemática VI",
-      cursoId: "crs-sec6",
-      seccion: "A",
-      fechaEntrega: "2026-07-15",
-      archivoAdjunto: "guia_ecuaciones.pdf",
-      entregas: [
-        {
-          id: "sub-1",
-          taskId: "tsk-1",
-          estudianteId: "usr-stud1",
-          estudianteNombre: "Marcos José Mejía",
-          fechaEntrega: "2026-07-05",
-          archivo: "Duarte_Ecuaciones_Cuadraticas.pdf",
-          calificacion: 95,
-          comentario: "Excelente modelo matemático, muy detallado.",
-          estado: "Calificado"
-        }
-      ]
-    },
-    {
-      id: "tsk-2",
-      titulo: "Análisis del Discurso de Incorporación de Duarte",
-      descripcion: "Realizar un análisis literario e histórico sobre el juramento de los Trinitarios. Mínimo 3 páginas.",
-      materiaId: "sbj-leng6",
-      materiaNombre: "Lengua Española VI",
-      cursoId: "crs-sec6",
-      seccion: "A",
-      fechaEntrega: "2026-07-18",
-      archivoAdjunto: "discurso_referencia.pdf",
-      entregas: []
-    }
-  ],
+  tasks: [],
   news: [
     {
       id: "nws-1",
@@ -1169,7 +1132,7 @@ const defaultDb = {
       slides: [
         {
           image: "https://images.unsplash.com/photo-1523050854058-8df90110c9f1?w=1600&auto=format&fit=crop&q=80",
-          title: "Liceo de Prestigio y Excelencia Académica",
+          title: "Politécnico de Prestigio y Excelencia Académica",
           subtitle: "Educamos para el futuro con raíces firmes en los valores de nuestra patria."
         },
         {
@@ -1248,7 +1211,7 @@ const defaultDb = {
         {
           id: "org-2",
           title: "Consejo de Padres, Madres y Tutores (APMAE)",
-          desc: "Asociación que promueve la integración activa y coordinada de los representantes legales en las directrices de mejora pedagógica y comunitaria del liceo.",
+          desc: "Asociación que promueve la integración activa y coordinada de los representantes legales en las directrices de mejora pedagógica y comunitaria del politécnico.",
           funcs: ["Apoyar planes de desarrollo y mantenimiento de infraestructura.", "Garantizar canales de comunicación fluidos entre el hogar y el centro.", "Organizar charlas formativas para padres (Escuela para Padres)."],
           integrantes: "Presidente: Sr. Marcos Mejía; Tesorera: Sra. Sofía Almonte; Vocal: Sra. Clara Martínez."
         },
@@ -2153,90 +2116,89 @@ app.get("/api/grades", (req, res) => {
   res.json(db.grades);
 });
 
+const isSubjectNameMatchServer = (name1: string, name2: string): boolean => {
+  if (!name1 || !name2) return false;
+  const n1 = name1.toLowerCase().trim();
+  const n2 = name2.toLowerCase().trim();
+  if (n1 === n2) return true;
+  
+  const normalize = (s: string) => {
+    return s
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/\bde la\b/g, "")
+      .replace(/\bdel\b/g, "")
+      .replace(/\blas\b/g, "")
+      .replace(/\blos\b/g, "")
+      .replace(/\by\b/g, "")
+      .replace(/[\(\)\.\,\-\_]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  };
+  
+  const norm1 = normalize(n1);
+  const norm2 = normalize(n2);
+  if (norm1 === norm2) return true;
+
+  const getCanonicalGroup = (normStr: string) => {
+    if (normStr.includes("espanola") || normStr.includes("espanol") || normStr.includes("lengua espanola")) return "lengua_espanola";
+    if (normStr.includes("ingles") || normStr.includes("lenguas extranjeras ingles") || normStr.includes("extranjera ingles")) return "ingles";
+    if (normStr.includes("frances") || normStr.includes("lenguas extranjeras frances") || normStr.includes("extranjera frances")) return "frances";
+    if (normStr.includes("matematica") || normStr.includes("matematicas")) return "matematica";
+    if (normStr.includes("sociales") || normStr.includes("ciencias sociales") || normStr.includes("historia") || normStr.includes("geografia")) return "ciencias_sociales";
+    if (normStr.includes("naturaleza") || normStr.includes("naturales") || normStr.includes("ciencias naturales") || normStr.includes("biologia") || normStr.includes("quimica") || normStr.includes("fisica") || normStr.includes("ciencias fisica")) return "ciencias_naturaleza";
+    if (normStr.includes("artistica") || normStr.includes("educacion artistica")) return "educacion_artistica";
+    if (normStr.includes("fisica") && normStr.includes("educacion")) return "educacion_fisica";
+    if (normStr.includes("formacion") || normStr.includes("humana") || normStr.includes("religiosa") || normStr.includes("fihr") || normStr.includes("religion")) return "formacion_humana";
+    return normStr;
+  };
+
+  return getCanonicalGroup(norm1) === getCanonicalGroup(norm2);
+};
+
 app.post("/api/grades/update", (req, res) => {
   const { teacher, grade } = req.body;
   const db = loadDb();
   
-  // Robust check to prevent duplicate grade rows for same student & subject (by ID or exact name)
+  // Robust check to prevent duplicate grade rows for same student & subject (by ID or exact/canonical name)
   let idx = db.grades.findIndex(g => g.id === grade.id);
   if (idx === -1 && grade.estudianteId) {
     idx = db.grades.findIndex(g => 
       g.estudianteId === grade.estudianteId && 
-      (g.materiaId === grade.materiaId || g.materiaNombre.toLowerCase().trim() === grade.materiaNombre.toLowerCase().trim())
+      (g.materiaId === grade.materiaId || isSubjectNameMatchServer(g.materiaNombre, grade.materiaNombre))
     );
   }
   
-  const comp1_p1 = Number(grade.comp1_p1 !== undefined ? grade.comp1_p1 : (grade.p1 || 0));
-  const comp1_p2 = Number(grade.comp1_p2 !== undefined ? grade.comp1_p2 : (grade.p2 || 0));
-  const comp1_p3 = Number(grade.comp1_p3 !== undefined ? grade.comp1_p3 : (grade.p3 || 0));
-  const comp1_p4 = Number(grade.comp1_p4 !== undefined ? grade.comp1_p4 : (grade.p4 || 0));
-
-  const comp2_p1 = Number(grade.comp2_p1 !== undefined ? grade.comp2_p1 : (grade.p1 || 0));
-  const comp2_p2 = Number(grade.comp2_p2 !== undefined ? grade.comp2_p2 : (grade.p2 || 0));
-  const comp2_p3 = Number(grade.comp2_p3 !== undefined ? grade.comp2_p3 : (grade.p3 || 0));
-  const comp2_p4 = Number(grade.comp2_p4 !== undefined ? grade.comp2_p4 : (grade.p4 || 0));
-
-  const comp3_p1 = Number(grade.comp3_p1 !== undefined ? grade.comp3_p1 : (grade.p1 || 0));
-  const comp3_p2 = Number(grade.comp3_p2 !== undefined ? grade.comp3_p2 : (grade.p2 || 0));
-  const comp3_p3 = Number(grade.comp3_p3 !== undefined ? grade.comp3_p3 : (grade.p3 || 0));
-  const comp3_p4 = Number(grade.comp3_p4 !== undefined ? grade.comp3_p4 : (grade.p4 || 0));
-
-  const comp4_p1 = Number(grade.comp4_p1 !== undefined ? grade.comp4_p1 : (grade.p1 || 0));
-  const comp4_p2 = Number(grade.comp4_p2 !== undefined ? grade.comp4_p2 : (grade.p2 || 0));
-  const comp4_p3 = Number(grade.comp4_p3 !== undefined ? grade.comp4_p3 : (grade.p3 || 0));
-  const comp4_p4 = Number(grade.comp4_p4 !== undefined ? grade.comp4_p4 : (grade.p4 || 0));
-
-  const getCompAvg = (cp1: number, cp2: number, cp3: number, cp4: number) => {
-    const list = [cp1, cp2, cp3, cp4].filter(p => p > 0);
-    return list.length > 0 ? Math.round(list.reduce((a, b) => a + b, 0) / list.length) : 0;
+  // Helper to safely parse and validate grade values (0 to 100)
+  const parseGradeVal = (val: any): number => {
+    if (val === undefined || val === null || val === "") return 0;
+    const num = Number(val);
+    if (isNaN(num)) return 0;
+    return Math.min(100, Math.max(0, num));
   };
 
-  const pc1 = getCompAvg(comp1_p1, comp1_p2, comp1_p3, comp1_p4);
-  const pc2 = getCompAvg(comp2_p1, comp2_p2, comp2_p3, comp2_p4);
-  const pc3 = getCompAvg(comp3_p1, comp3_p2, comp3_p3, comp3_p4);
-  const pc4 = getCompAvg(comp4_p1, comp4_p2, comp4_p3, comp4_p4);
+  const comp1_p1 = parseGradeVal(grade.comp1_p1 !== undefined ? grade.comp1_p1 : grade.p1);
+  const comp1_p2 = parseGradeVal(grade.comp1_p2 !== undefined ? grade.comp1_p2 : grade.p2);
+  const comp1_p3 = parseGradeVal(grade.comp1_p3 !== undefined ? grade.comp1_p3 : grade.p3);
+  const comp1_p4 = parseGradeVal(grade.comp1_p4 !== undefined ? grade.comp1_p4 : grade.p4);
 
-  const pcList = [pc1, pc2, pc3, pc4].filter(pc => pc > 0);
-  let promedio = pcList.length > 0 ? Math.round(pcList.reduce((a, b) => a + b, 0) / pcList.length) : 0;
+  const comp2_p1 = parseGradeVal(grade.comp2_p1 !== undefined ? grade.comp2_p1 : grade.p1);
+  const comp2_p2 = parseGradeVal(grade.comp2_p2 !== undefined ? grade.comp2_p2 : grade.p2);
+  const comp2_p3 = parseGradeVal(grade.comp2_p3 !== undefined ? grade.comp2_p3 : grade.p3);
+  const comp2_p4 = parseGradeVal(grade.comp2_p4 !== undefined ? grade.comp2_p4 : grade.p4);
 
-  // Handle Technical Subject RA calculation if RAs are present
-  let notaFinalTecnica = grade.notaFinalTecnica || 0;
-  let resultadosAprendizaje = grade.resultadosAprendizaje || (Array.isArray(grade.ras) ? grade.ras : []);
+  const comp3_p1 = parseGradeVal(grade.comp3_p1 !== undefined ? grade.comp3_p1 : grade.p1);
+  const comp3_p2 = parseGradeVal(grade.comp3_p2 !== undefined ? grade.comp3_p2 : grade.p2);
+  const comp3_p3 = parseGradeVal(grade.comp3_p3 !== undefined ? grade.comp3_p3 : grade.p3);
+  const comp3_p4 = parseGradeVal(grade.comp3_p4 !== undefined ? grade.comp3_p4 : grade.p4);
 
-  // Support ra1..ra8 properties
-  const raVals: number[] = [];
-  ['ra1', 'ra2', 'ra3', 'ra4', 'ra5', 'ra6', 'ra7', 'ra8'].forEach((raKey, i) => {
-    if (grade[raKey] !== undefined && grade[raKey] !== null && grade[raKey] !== '') {
-      const v = Number(grade[raKey]);
-      if (v > 0) {
-        raVals.push(v);
-        if (!resultadosAprendizaje.some((r: any) => r.codigo === `RA${i+1}`)) {
-          resultadosAprendizaje.push({ codigo: `RA${i+1}`, titulo: `Resultado de Aprendizaje ${i+1}`, calificacion: v });
-        } else {
-          resultadosAprendizaje = resultadosAprendizaje.map((r: any) => r.codigo === `RA${i+1}` ? { ...r, calificacion: v } : r);
-        }
-      }
-    }
-  });
+  const comp4_p1 = parseGradeVal(grade.comp4_p1 !== undefined ? grade.comp4_p1 : grade.p1);
+  const comp4_p2 = parseGradeVal(grade.comp4_p2 !== undefined ? grade.comp4_p2 : grade.p2);
+  const comp4_p3 = parseGradeVal(grade.comp4_p3 !== undefined ? grade.comp4_p3 : grade.p3);
+  const comp4_p4 = parseGradeVal(grade.comp4_p4 !== undefined ? grade.comp4_p4 : grade.p4);
 
-  if (resultadosAprendizaje.length > 0) {
-    const validRAs = resultadosAprendizaje.filter((r: any) => typeof r.calificacion === 'number' && r.calificacion > 0);
-    if (validRAs.length > 0) {
-      notaFinalTecnica = Math.round(validRAs.reduce((sum: number, r: any) => sum + Number(r.calificacion), 0) / validRAs.length);
-      promedio = notaFinalTecnica;
-    }
-  } else if (Array.isArray(grade.ras) && grade.ras.length > 0) {
-    const validRAs = grade.ras.filter((r: any) => typeof r.calificacion === 'number' && r.calificacion > 0);
-    if (validRAs.length > 0) {
-      notaFinalTecnica = Math.round(validRAs.reduce((sum: number, r: any) => sum + r.calificacion, 0) / validRAs.length);
-      promedio = notaFinalTecnica;
-    }
-  }
-
-  const estado = promedio >= 70 ? "Aprobado" : "Reprobado";
-
-  const getPeriodAvg = (val1: number, val2: number, val3: number, val4: number) => {
-    const list = [val1, val2, val3, val4].filter(v => v > 0);
+  const getPeriodAvg = (...vals: number[]) => {
+    const list = vals.filter(v => typeof v === 'number' && !isNaN(v) && v > 0);
     return list.length > 0 ? Math.round(list.reduce((a, b) => a + b, 0) / list.length) : 0;
   };
 
@@ -2244,6 +2206,48 @@ app.post("/api/grades/update", (req, res) => {
   const p2 = getPeriodAvg(comp1_p2, comp2_p2, comp3_p2, comp4_p2);
   const p3 = getPeriodAvg(comp1_p3, comp2_p3, comp3_p3, comp4_p3);
   const p4 = getPeriodAvg(comp1_p4, comp2_p4, comp3_p4, comp4_p4);
+
+  const pc1 = p1;
+  const pc2 = p2;
+  const pc3 = p3;
+  const pc4 = p4;
+
+  const pcList = [pc1, pc2, pc3, pc4].filter(pc => typeof pc === 'number' && !isNaN(pc) && pc > 0);
+  let promedio = pcList.length > 0 ? Math.round(pcList.reduce((a, b) => a + b, 0) / pcList.length) : 0;
+
+  // Handle Technical Subject RA calculation if RAs are present
+  let notaFinalTecnica = grade.notaFinalTecnica !== undefined ? parseGradeVal(grade.notaFinalTecnica) : 0;
+  let resultadosAprendizaje = Array.isArray(grade.resultadosAprendizaje) ? [...grade.resultadosAprendizaje] : (Array.isArray(grade.ras) ? [...grade.ras] : []);
+
+  // Support ra1..ra8 properties
+  const raVals: number[] = [];
+  ['ra1', 'ra2', 'ra3', 'ra4', 'ra5', 'ra6', 'ra7', 'ra8'].forEach((raKey, i) => {
+    if (grade[raKey] !== undefined && grade[raKey] !== null && grade[raKey] !== '') {
+      const v = parseGradeVal(grade[raKey]);
+      raVals.push(v);
+      if (!resultadosAprendizaje.some((r: any) => r.codigo === `RA${i+1}`)) {
+        resultadosAprendizaje.push({ codigo: `RA${i+1}`, titulo: `Resultado de Aprendizaje ${i+1}`, calificacion: v });
+      } else {
+        resultadosAprendizaje = resultadosAprendizaje.map((r: any) => r.codigo === `RA${i+1}` ? { ...r, calificacion: v } : r);
+      }
+    }
+  });
+
+  if (resultadosAprendizaje.length > 0) {
+    const validRAs = resultadosAprendizaje.filter((r: any) => typeof r.calificacion === 'number' && !isNaN(r.calificacion) && r.calificacion >= 0);
+    if (validRAs.length > 0) {
+      notaFinalTecnica = Math.round(validRAs.reduce((sum: number, r: any) => sum + Number(r.calificacion), 0) / validRAs.length);
+      promedio = notaFinalTecnica;
+    }
+  } else if (Array.isArray(grade.ras) && grade.ras.length > 0) {
+    const validRAs = grade.ras.filter((r: any) => typeof r.calificacion === 'number' && !isNaN(r.calificacion) && r.calificacion >= 0);
+    if (validRAs.length > 0) {
+      notaFinalTecnica = Math.round(validRAs.reduce((sum: number, r: any) => sum + r.calificacion, 0) / validRAs.length);
+      promedio = notaFinalTecnica;
+    }
+  }
+
+  const estado = promedio >= 70 ? "Aprobado" : "Reprobado";
 
   const updatedGrade = {
     ...grade,

@@ -57,21 +57,21 @@ export default function Governance() {
         title: 'Consejo Estudiantil',
         desc: 'Máximo órgano de representación de los estudiantes. Vela por la sana convivencia, la defensa de los derechos estudiantiles y la organización de actividades culturales y cívicas.',
         funcs: ['Canalizar inquietudes estudiantiles ante la dirección.', 'Organizar torneos deportivos e iniciativas solidarias.', 'Colaborar en las comisiones de disciplina y mediación de conflictos.'],
-        integrantes: 'Presidente: Juan Pablo Duarte Hijo; Vicepresidenta: Camila Almonte; Secretaria: Sofía Bello.'
+        integrantes: 'Presidente: Marcos José Mejía; Vicepresidenta: Camila Almonte; Secretaria: Sofía Bello.'
       },
       {
         id: "org-2",
         title: 'Consejo de Padres, Madres y Tutores (APMAE)',
-        desc: 'Asociación que promueve la integración activa y coordinada de los representantes legales en las directrices de mejora pedagógica y comunitaria del liceo.',
+        desc: 'Asociación que promueve la integración activa y coordinada de los representantes legales en las directrices de mejora pedagógica y comunitaria del politécnico.',
         funcs: ['Apoyar planes de desarrollo y mantenimiento de infraestructura.', 'Garantizar canales de comunicación fluidos entre el hogar y el centro.', 'Organizar charlas formativas para padres (Escuela para Padres).'],
-        integrantes: 'Presidente: Sr. Marcos Duarte; Tesorera: Sra. Sofía Almonte; Vocal: Sra. Clara Martínez.'
+        integrantes: 'Presidente: Sr. Marcos Mejía; Tesorera: Sra. Sofía Almonte; Vocal: Sra. Clara Martínez.'
       },
       {
         id: "org-3",
         title: 'Gobierno Escolar',
         desc: 'Instancia representativa democrática que fomenta los liderazgos, simulando los procesos cívicos de la República Dominicana para inculcar civismo y respeto al orden constitucional.',
         funcs: ['Celebrar elecciones escolares anuales con supervisión de la Junta Central Electoral.', 'Presentar planes anuales de mejora de convivencia.', 'Gestionar el presupuesto de proyectos estudiantiles.'],
-        integrantes: 'Gobernador Escolar: Estudiante Juan Pablo Duarte Hijo; Vicegobernadora: Camila Almonte.'
+        integrantes: 'Gobernador Escolar: Estudiante Marcos José Mejía; Vicegobernadora: Camila Almonte.'
       }
     ]
   };

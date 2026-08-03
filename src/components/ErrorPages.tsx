@@ -101,6 +101,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   handleResetAndReload = () => {
     try {
+      localStorage.removeItem('ppvpa_user');
       localStorage.removeItem('juan_pablo_duarte_user');
       sessionStorage.clear();
     } catch (e) {

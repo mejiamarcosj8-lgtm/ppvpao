@@ -161,7 +161,6 @@ export default function AuthScreen({ onBackToWeb, onLoginSuccess, initialRole }:
               )}
             </button>
           </form>
-
         </div>
       </div>
 

@@ -165,4 +165,48 @@ export function isTechnicalSubject(materiaNombre: string): boolean {
   return techKeywords.some(kw => nameLower.includes(kw));
 }
 
+export const isSubjectNameMatch = (name1: string, name2: string): boolean => {
+  if (!name1 || !name2) return false;
+  const n1 = name1.toLowerCase().trim();
+  const n2 = name2.toLowerCase().trim();
+  if (n1 === n2) return true;
+  
+  const normalize = (s: string) => {
+    return s
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "") // remove accents
+      .replace(/\bde la\b/g, "")
+      .replace(/\bdel\b/g, "")
+      .replace(/\blas\b/g, "")
+      .replace(/\blos\b/g, "")
+      .replace(/\by\b/g, "")
+      .replace(/[\(\)\.\,\-\_]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  };
+  
+  const norm1 = normalize(n1);
+  const norm2 = normalize(n2);
+  
+  if (norm1 === norm2) return true;
+
+  const getCanonicalGroup = (normStr: string) => {
+    if (normStr.includes("espanola") || normStr.includes("espanol") || normStr.includes("lengua espanola")) return "lengua_espanola";
+    if (normStr.includes("ingles") || normStr.includes("lenguas extranjeras ingles") || normStr.includes("extranjera ingles")) return "ingles";
+    if (normStr.includes("frances") || normStr.includes("lenguas extranjeras frances") || normStr.includes("extranjera frances")) return "frances";
+    if (normStr.includes("matematica") || normStr.includes("matematicas")) return "matematica";
+    if (normStr.includes("sociales") || normStr.includes("ciencias sociales") || normStr.includes("historia") || normStr.includes("geografia")) return "ciencias_sociales";
+    if (normStr.includes("naturaleza") || normStr.includes("naturales") || normStr.includes("ciencias naturales") || normStr.includes("biologia") || normStr.includes("quimica") || normStr.includes("fisica") || normStr.includes("ciencias fisica")) return "ciencias_naturaleza";
+    if (normStr.includes("artistica") || normStr.includes("educacion artistica")) return "educacion_artistica";
+    if (normStr.includes("fisica") && normStr.includes("educacion")) return "educacion_fisica";
+    if (normStr.includes("formacion") || normStr.includes("humana") || normStr.includes("religiosa") || normStr.includes("fihr") || normStr.includes("religion")) return "formacion_humana";
+    return normStr;
+  };
+
+  const g1 = getCanonicalGroup(norm1);
+  const g2 = getCanonicalGroup(norm2);
+
+  return g1 === g2;
+};
+
 

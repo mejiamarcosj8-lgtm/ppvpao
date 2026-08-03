@@ -30,7 +30,7 @@ export default function App() {
   const [publicCredentialId, setPublicCredentialId] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<UserType | null>(() => {
     try {
-      const savedUser = localStorage.getItem('juan_pablo_duarte_user');
+      const savedUser = localStorage.getItem('ppvpa_user') || localStorage.getItem('juan_pablo_duarte_user');
       return savedUser ? JSON.parse(savedUser) : null;
     } catch (e) {
       console.error('Error reading user from localStorage:', e);
@@ -74,7 +74,7 @@ export default function App() {
               companyId: comp.id
             };
             setCurrentUser(virtualSupervisor);
-            localStorage.setItem('juan_pablo_duarte_user', JSON.stringify(virtualSupervisor));
+            localStorage.setItem('ppvpa_user', JSON.stringify(virtualSupervisor));
             setView('portal');
           }
         })
@@ -136,7 +136,7 @@ export default function App() {
   const handleLoginSuccess = (user: UserType) => {
     setCurrentUser(user);
     try {
-      localStorage.setItem('juan_pablo_duarte_user', JSON.stringify(user));
+      localStorage.setItem('ppvpa_user', JSON.stringify(user));
     } catch (e) {
       console.error('Error saving user to localStorage:', e);
     }
@@ -145,6 +145,7 @@ export default function App() {
   const handleLogout = () => {
     setCurrentUser(null);
     try {
+      localStorage.removeItem('ppvpa_user');
       localStorage.removeItem('juan_pablo_duarte_user');
     } catch (e) {
       console.error('Error removing user from localStorage:', e);

@@ -284,5 +284,3 @@ export interface Pasantia {
   horasDiarias: { [date: string]: number };
   horasSemanales: { [week: string]: number };
 }
-
-

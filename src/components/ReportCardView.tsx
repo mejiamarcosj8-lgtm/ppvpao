@@ -6,7 +6,7 @@ import {
   Edit, Trash2, RotateCcw, X
 } from 'lucide-react';
 import { User as UserType, Course, Subject, Grade, SystemConfig } from '../types';
-import { OFFICIAL_TECHNICAL_SUBJECTS, getGradeLevelFromCourseName } from '../lib/academicCatalog';
+import { OFFICIAL_TECHNICAL_SUBJECTS, getGradeLevelFromCourseName, isSubjectNameMatch } from '../lib/academicCatalog';
 import { getCourseFullName, getCourseTechnicalFamily, getCourseSectionCode } from '../utils/courseUtils';
 // @ts-ignore
 import logoDuarte from '../assets/images/logo_ppvpa_1783806650263.jpg';
@@ -24,37 +24,7 @@ interface ReportCardViewProps {
   sysConfig?: SystemConfig;
 }
 
-export const isSubjectNameMatch = (name1: string, name2: string): boolean => {
-  if (!name1 || !name2) return false;
-  const n1 = name1.toLowerCase().trim();
-  const n2 = name2.toLowerCase().trim();
-  if (n1 === n2) return true;
-  
-  const normalize = (s: string) => {
-    return s
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "") // remove accents
-      .replace(/\bde la\b/g, "")
-      .replace(/\bdel\b/g, "")
-      .replace(/\blas\b/g, "")
-      .replace(/\blos\b/g, "")
-      .replace(/\by\b/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
-  };
-  
-  const norm1 = normalize(n1);
-  const norm2 = normalize(n2);
-  
-  if (norm1 === norm2) return true;
-  
-  if ((norm1.includes("natural") && norm2.includes("naturaleza")) || 
-      (norm1.includes("naturaleza") && norm2.includes("natural"))) {
-    return true;
-  }
-  
-  return false;
-};
+export { isSubjectNameMatch };
 
 export default function ReportCardView({
   currentUser,
@@ -1077,47 +1047,55 @@ export default function ReportCardView({
                       {officialAcademicNames.map((officialName) => {
                         const grd = grades.find(g => 
                           g.estudianteId === selectedStudent.id && 
-                          isSubjectNameMatch(g.materiaNombre, officialName)
+                          (g.materiaId === officialName || isSubjectNameMatch(g.materiaNombre, officialName))
                         );
 
-                        const val = (v?: number) => (v && v > 0 ? v : '');
-
-                        // Comp 1: Comunicativa
-                        const c1_p1 = grd?.comp1_p1 || (grd?.p1 && !grd?.comp2_p1 ? grd.p1 : 0);
-                        const c1_p2 = grd?.comp1_p2 || (grd?.p2 && !grd?.comp2_p2 ? grd.p2 : 0);
-                        const c1_p3 = grd?.comp1_p3 || (grd?.p3 && !grd?.comp2_p3 ? grd.p3 : 0);
-                        const c1_p4 = grd?.comp1_p4 || (grd?.p4 && !grd?.comp2_p4 ? grd.p4 : 0);
-
-                        // Comp 2: Pensamiento Lógico
-                        const c2_p1 = grd?.comp2_p1 || 0;
-                        const c2_p2 = grd?.comp2_p2 || 0;
-                        const c2_p3 = grd?.comp2_p3 || 0;
-                        const c2_p4 = grd?.comp2_p4 || 0;
-
-                        // Comp 3: Científica
-                        const c3_p1 = grd?.comp3_p1 || 0;
-                        const c3_p2 = grd?.comp3_p2 || 0;
-                        const c3_p3 = grd?.comp3_p3 || 0;
-                        const c3_p4 = grd?.comp3_p4 || 0;
-
-                        // Comp 4: Ética
-                        const c4_p1 = grd?.comp4_p1 || 0;
-                        const c4_p2 = grd?.comp4_p2 || 0;
-                        const c4_p3 = grd?.comp4_p3 || 0;
-                        const c4_p4 = grd?.comp4_p4 || 0;
-
-                        // Calculate PCs
-                        const calcPc = (nums: number[]) => {
-                          const arr = nums.filter(n => n > 0);
-                          return arr.length > 0 ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : 0;
+                        const val = (v?: number | string | null) => {
+                          if (v === undefined || v === null || v === '') return '';
+                          const num = Number(v);
+                          if (isNaN(num) || num <= 0) return '';
+                          return num;
                         };
 
-                        const pc1 = grd?.pc1 || calcPc([c1_p1, c2_p1, c3_p1, c4_p1]);
-                        const pc2 = grd?.pc2 || calcPc([c1_p2, c2_p2, c3_p2, c4_p2]);
-                        const pc3 = grd?.pc3 || calcPc([c1_p3, c2_p3, c3_p3, c4_p3]);
-                        const pc4 = grd?.pc4 || calcPc([c1_p4, c2_p4, c3_p4, c4_p4]);
+                        const getFieldVal = (v: any) => (v !== undefined && v !== null && v !== '' && !isNaN(Number(v)) && Number(v) > 0 ? Number(v) : undefined);
 
-                        const finalScore = grd?.promedio || calcPc([pc1, pc2, pc3, pc4]);
+                        // Comp 1: Comunicativa
+                        const c1_p1 = getFieldVal(grd?.comp1_p1) ?? (grd?.p1 && !grd?.comp2_p1 ? getFieldVal(grd.p1) : undefined);
+                        const c1_p2 = getFieldVal(grd?.comp1_p2) ?? (grd?.p2 && !grd?.comp2_p2 ? getFieldVal(grd.p2) : undefined);
+                        const c1_p3 = getFieldVal(grd?.comp1_p3) ?? (grd?.p3 && !grd?.comp2_p3 ? getFieldVal(grd.p3) : undefined);
+                        const c1_p4 = getFieldVal(grd?.comp1_p4) ?? (grd?.p4 && !grd?.comp2_p4 ? getFieldVal(grd.p4) : undefined);
+
+                        // Comp 2: Pensamiento Lógico
+                        const c2_p1 = getFieldVal(grd?.comp2_p1);
+                        const c2_p2 = getFieldVal(grd?.comp2_p2);
+                        const c2_p3 = getFieldVal(grd?.comp2_p3);
+                        const c2_p4 = getFieldVal(grd?.comp2_p4);
+
+                        // Comp 3: Científica
+                        const c3_p1 = getFieldVal(grd?.comp3_p1);
+                        const c3_p2 = getFieldVal(grd?.comp3_p2);
+                        const c3_p3 = getFieldVal(grd?.comp3_p3);
+                        const c3_p4 = getFieldVal(grd?.comp3_p4);
+
+                        // Comp 4: Ética
+                        const c4_p1 = getFieldVal(grd?.comp4_p1);
+                        const c4_p2 = getFieldVal(grd?.comp4_p2);
+                        const c4_p3 = getFieldVal(grd?.comp4_p3);
+                        const c4_p4 = getFieldVal(grd?.comp4_p4);
+
+                        // Calculate PCs
+                        const calcPc = (nums: (number | undefined)[]) => {
+                          const arr = nums.filter((n): n is number => n !== undefined && typeof n === 'number' && !isNaN(n) && n > 0);
+                          return arr.length > 0 ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : undefined;
+                        };
+
+                        const pc1 = calcPc([c1_p1, c2_p1, c3_p1, c4_p1]);
+                        const pc2 = calcPc([c1_p2, c2_p2, c3_p2, c4_p2]);
+                        const pc3 = calcPc([c1_p3, c2_p3, c3_p3, c4_p3]);
+                        const pc4 = calcPc([c1_p4, c2_p4, c3_p4, c4_p4]);
+
+                        const finalScoreNum = (grd?.promedio && grd.promedio > 0) ? grd.promedio : calcPc([pc1, pc2, pc3, pc4]);
+                        const finalScore = finalScoreNum !== undefined ? finalScoreNum : 0;
 
                         const comp50 = finalScore > 0 ? Math.round(finalScore * 0.5) : '';
                         const extra30 = finalScore > 0 ? Math.round(finalScore * 0.3) : '';
@@ -1295,18 +1273,19 @@ export default function ReportCardView({
                                   if (!tgrd) return '';
                                   if (Array.isArray(tgrd.resultadosAprendizaje)) {
                                     const found = tgrd.resultadosAprendizaje.find(r => r.codigo === code);
-                                    if (found && found.calificacion > 0) return found.calificacion;
+                                    if (found && found.calificacion !== undefined && found.calificacion !== null && !isNaN(Number(found.calificacion)) && Number(found.calificacion) >= 0) return Number(found.calificacion);
                                   }
                                   if (Array.isArray(tgrd.ras)) {
                                     const found = tgrd.ras.find(r => r.codigo === code);
-                                    if (found && found.calificacion > 0) return found.calificacion;
+                                    if (found && found.calificacion !== undefined && found.calificacion !== null && !isNaN(Number(found.calificacion)) && Number(found.calificacion) >= 0) return Number(found.calificacion);
                                   }
                                   const direct = (tgrd as any)[code.toLowerCase()];
-                                  if (direct !== undefined && direct !== null && Number(direct) > 0) return Number(direct);
+                                  if (direct !== undefined && direct !== null && direct !== '' && !isNaN(Number(direct)) && Number(direct) >= 0) return Number(direct);
                                   return '';
                                 };
 
-                                const tFinal = tgrd?.notaFinalTecnica || tgrd?.promedio || 0;
+                                const hasTFinal = tgrd && (tgrd.notaFinalTecnica !== undefined || tgrd.promedio !== undefined);
+                                const tFinal = tgrd?.notaFinalTecnica !== undefined ? tgrd.notaFinalTecnica : (tgrd?.promedio ?? 0);
 
                                 return (
                                   <tr key={tsub.id} className="border-b border-neutral-300">
@@ -1322,7 +1301,7 @@ export default function ReportCardView({
                                     <td className="p-0.5 border border-neutral-400 font-mono">{getRaVal('RA7')}</td>
                                     <td className="p-0.5 border border-neutral-400 font-mono">{getRaVal('RA8')}</td>
                                     <td className="p-0.5 border border-neutral-400 font-mono font-bold bg-amber-50 text-[8px] text-[#102A43]">
-                                      {tFinal > 0 ? tFinal : ''}
+                                      {hasTFinal && tFinal >= 0 ? tFinal : ''}
                                     </td>
                                   </tr>
                                 );

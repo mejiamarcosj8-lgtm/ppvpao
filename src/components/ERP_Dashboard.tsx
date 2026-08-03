@@ -16,8 +16,8 @@ import {
   CartesianGrid, Tooltip, BarChart as RechartsBarChart, Bar, Legend 
 } from 'recharts';
 import { User as UserType, Course, Subject, Grade, Attendance, Task, NewsItem, AuditLog, SystemConfig, Observation, Citation, ObservationImportance, Company, Pasantia, SalidaOptativa } from '../types';
-import { OFFICIAL_ACADEMIC_SUBJECT_NAMES, NATURAL_SCIENCE_AREAS, OFFICIAL_TECHNICAL_SUBJECTS, getGradeLevelFromCourseName, isTechnicalSubject } from '../lib/academicCatalog';
-import { Briefcase, Clock, QrCode, UserCheck, Play, Pause, AlertTriangle } from 'lucide-react';
+import { OFFICIAL_ACADEMIC_SUBJECT_NAMES, NATURAL_SCIENCE_AREAS, OFFICIAL_TECHNICAL_SUBJECTS, getGradeLevelFromCourseName, isTechnicalSubject, isSubjectNameMatch } from '../lib/academicCatalog';
+import { Briefcase, Clock, QrCode, UserCheck, Play, Pause, AlertTriangle, Inbox } from 'lucide-react';
 import AttendanceReportView from './AttendanceReportView';
 import ReportCardView from './ReportCardView';
 import StudentMeritView from './StudentMeritView';
@@ -32,6 +32,7 @@ import logoDuarte from '../assets/images/logo_ppvpa_1783806650263.jpg';
 // @ts-ignore
 import logoCupula from '../assets/images/logo_cupula_1783655502703.jpg';
 import { autoFormatCourseName, getCourseFullName, getCourseTechnicalFamily, getCourseSectionCode } from '../utils/courseUtils';
+import jsPDF from 'jspdf';
 
 export const COMPETENCIAS = [
   { id: 1, key: 'comp1', label: 'Competencia Comunicativa' },
@@ -46,39 +47,7 @@ interface ERPDashboardProps {
   onReturnToWeb: () => void;
 }
 
-export const isSubjectNameMatch = (name1: string, name2: string): boolean => {
-  if (!name1 || !name2) return false;
-  const n1 = name1.toLowerCase().trim();
-  const n2 = name2.toLowerCase().trim();
-  if (n1 === n2) return true;
-  
-  // Normalize both for comparison
-  const normalize = (s: string) => {
-    return s
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "") // remove accents
-      .replace(/\bde la\b/g, "")
-      .replace(/\bdel\b/g, "")
-      .replace(/\blas\b/g, "")
-      .replace(/\blos\b/g, "")
-      .replace(/\by\b/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
-  };
-  
-  const norm1 = normalize(n1);
-  const norm2 = normalize(n2);
-  
-  if (norm1 === norm2) return true;
-  
-  // Specific check for natural sciences common variants
-  if ((norm1.includes("natural") && norm2.includes("naturaleza")) || 
-      (norm1.includes("naturaleza") && norm2.includes("natural"))) {
-    return true;
-  }
-  
-  return false;
-};
+export { isSubjectNameMatch };
 
 export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: ERPDashboardProps) {
   const [activeTab, setActiveTab] = useState<string>(
@@ -299,6 +268,30 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
   const [gradeValue, setGradeValue] = useState<string>('');
   const [gradeComment, setGradeComment] = useState<string>('');
   const [taskNotifications, setTaskNotifications] = useState<any[]>([]);
+
+  // Check if docente teaches Formación y Orientación Laboral (FOL)
+  const isFolDocente = currentUser.role === 'docente' && (
+    (currentUser.especialidad && currentUser.especialidad.toLowerCase().includes('formaci') && currentUser.especialidad.toLowerCase().includes('laboral')) ||
+    ((currentUser as any).materia && (currentUser as any).materia.toLowerCase().includes('formaci') && (currentUser as any).materia.toLowerCase().includes('laboral')) ||
+    subjects.some(s => 
+      (s.docenteId === currentUser.id || (currentUser.nombreCompleto && s.docenteNombre === currentUser.nombreCompleto)) && 
+      (s.nombre && s.nombre.toLowerCase().includes('formaci') && s.nombre.toLowerCase().includes('laboral'))
+    )
+  );
+
+  // Guard for docente tab permissions
+  useEffect(() => {
+    if (currentUser.role === 'docente') {
+      if (
+        activeTab === 'asistencia-reportes' || 
+        activeTab === 'observaciones' || 
+        activeTab === 'carnets' || 
+        (activeTab === 'centro-trabajo' && !isFolDocente)
+      ) {
+        setActiveTab('cursos');
+      }
+    }
+  }, [currentUser, activeTab, isFolDocente]);
   const [viewingFile, setViewingFile] = useState<{ studentName: string; taskTitle: string; filename: string; date: string; contenido?: string } | null>(null);
 
   // Config Form state (Administrador)
@@ -1240,8 +1233,35 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
     const editState = editingGrades[gradeId || studId];
     if (!editState) return;
 
+    // Validate range 0 to 100 for all numeric fields in editState
+    const numericKeys = [
+      'comp1_p1', 'comp1_p2', 'comp1_p3', 'comp1_p4',
+      'comp2_p1', 'comp2_p2', 'comp2_p3', 'comp2_p4',
+      'comp3_p1', 'comp3_p2', 'comp3_p3', 'comp3_p4',
+      'comp4_p1', 'comp4_p2', 'comp4_p3', 'comp4_p4',
+      'ra1', 'ra2', 'ra3', 'ra4', 'ra5', 'ra6', 'ra7', 'ra8',
+      'p1', 'p2', 'p3', 'p4'
+    ];
+
+    for (const key of numericKeys) {
+      const val = (editState as any)[key];
+      if (val !== undefined && val !== null && val !== '') {
+        const num = Number(val);
+        if (isNaN(num) || num < 0 || num > 100) {
+          showNotification('Las notas deben ser números válidos entre 0 y 100. Restricción: mínimo 0, máximo 100.', 'error');
+          return;
+        }
+      }
+    }
+
     // Find if there is an existing grade record to preserve unmodified periods
-    const existingGrade = grades.find(g => g.id === gradeId || (g.estudianteId === studId && g.materiaId === matId));
+    const existingGrade = grades.find(g => (gradeId && g.id === gradeId) || (g.estudianteId === studId && (g.materiaId === matId || isSubjectNameMatch(g.materiaNombre, matName))));
+
+    const parseField = (val: any, fallbackVal: any) => {
+      if (val !== undefined && val !== null && val !== '') return Number(val);
+      if (fallbackVal !== undefined && fallbackVal !== null && fallbackVal !== '') return Number(fallbackVal);
+      return 0;
+    };
 
     const payload = {
       id: gradeId || existingGrade?.id || '',
@@ -1249,28 +1269,28 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
       materiaId: matId,
       materiaNombre: matName,
       // Competency 1
-      comp1_p1: Number(editState.comp1_p1 !== undefined ? editState.comp1_p1 : (existingGrade?.comp1_p1 !== undefined ? existingGrade.comp1_p1 : (existingGrade?.p1 || 0))),
-      comp1_p2: Number(editState.comp1_p2 !== undefined ? editState.comp1_p2 : (existingGrade?.comp1_p2 !== undefined ? existingGrade.comp1_p2 : (existingGrade?.p2 || 0))),
-      comp1_p3: Number(editState.comp1_p3 !== undefined ? editState.comp1_p3 : (existingGrade?.comp1_p3 !== undefined ? existingGrade.comp1_p3 : (existingGrade?.p3 || 0))),
-      comp1_p4: Number(editState.comp1_p4 !== undefined ? editState.comp1_p4 : (existingGrade?.comp1_p4 !== undefined ? existingGrade.comp1_p4 : (existingGrade?.p4 || 0))),
+      comp1_p1: parseField(editState.comp1_p1, existingGrade?.comp1_p1 ?? existingGrade?.p1),
+      comp1_p2: parseField(editState.comp1_p2, existingGrade?.comp1_p2 ?? existingGrade?.p2),
+      comp1_p3: parseField(editState.comp1_p3, existingGrade?.comp1_p3 ?? existingGrade?.p3),
+      comp1_p4: parseField(editState.comp1_p4, existingGrade?.comp1_p4 ?? existingGrade?.p4),
       
       // Competency 2
-      comp2_p1: Number(editState.comp2_p1 !== undefined ? editState.comp2_p1 : (existingGrade?.comp2_p1 !== undefined ? existingGrade.comp2_p1 : (existingGrade?.p1 || 0))),
-      comp2_p2: Number(editState.comp2_p2 !== undefined ? editState.comp2_p2 : (existingGrade?.comp2_p2 !== undefined ? existingGrade.comp2_p2 : (existingGrade?.p2 || 0))),
-      comp2_p3: Number(editState.comp2_p3 !== undefined ? editState.comp2_p3 : (existingGrade?.comp2_p3 !== undefined ? existingGrade.comp2_p3 : (existingGrade?.p3 || 0))),
-      comp2_p4: Number(editState.comp2_p4 !== undefined ? editState.comp2_p4 : (existingGrade?.comp2_p4 !== undefined ? existingGrade.comp2_p4 : (existingGrade?.p4 || 0))),
+      comp2_p1: parseField(editState.comp2_p1, existingGrade?.comp2_p1 ?? existingGrade?.p1),
+      comp2_p2: parseField(editState.comp2_p2, existingGrade?.comp2_p2 ?? existingGrade?.p2),
+      comp2_p3: parseField(editState.comp2_p3, existingGrade?.comp2_p3 ?? existingGrade?.p3),
+      comp2_p4: parseField(editState.comp2_p4, existingGrade?.comp2_p4 ?? existingGrade?.p4),
 
       // Competency 3
-      comp3_p1: Number(editState.comp3_p1 !== undefined ? editState.comp3_p1 : (existingGrade?.comp3_p1 !== undefined ? existingGrade.comp3_p1 : (existingGrade?.p1 || 0))),
-      comp3_p2: Number(editState.comp3_p2 !== undefined ? editState.comp3_p2 : (existingGrade?.comp3_p2 !== undefined ? existingGrade.comp3_p2 : (existingGrade?.p2 || 0))),
-      comp3_p3: Number(editState.comp3_p3 !== undefined ? editState.comp3_p3 : (existingGrade?.comp3_p3 !== undefined ? existingGrade.comp3_p3 : (existingGrade?.p3 || 0))),
-      comp3_p4: Number(editState.comp3_p4 !== undefined ? editState.comp3_p4 : (existingGrade?.comp3_p4 !== undefined ? existingGrade.comp3_p4 : (existingGrade?.p4 || 0))),
+      comp3_p1: parseField(editState.comp3_p1, existingGrade?.comp3_p1 ?? existingGrade?.p1),
+      comp3_p2: parseField(editState.comp3_p2, existingGrade?.comp3_p2 ?? existingGrade?.p2),
+      comp3_p3: parseField(editState.comp3_p3, existingGrade?.comp3_p3 ?? existingGrade?.p3),
+      comp3_p4: parseField(editState.comp3_p4, existingGrade?.comp3_p4 ?? existingGrade?.p4),
 
       // Competency 4
-      comp4_p1: Number(editState.comp4_p1 !== undefined ? editState.comp4_p1 : (existingGrade?.comp4_p1 !== undefined ? existingGrade.comp4_p1 : (existingGrade?.p1 || 0))),
-      comp4_p2: Number(editState.comp4_p2 !== undefined ? editState.comp4_p2 : (existingGrade?.comp4_p2 !== undefined ? existingGrade.comp4_p2 : (existingGrade?.p2 || 0))),
-      comp4_p3: Number(editState.comp4_p3 !== undefined ? editState.comp4_p3 : (existingGrade?.comp4_p3 !== undefined ? existingGrade.comp4_p3 : (existingGrade?.p3 || 0))),
-      comp4_p4: Number(editState.comp4_p4 !== undefined ? editState.comp4_p4 : (existingGrade?.comp4_p4 !== undefined ? existingGrade.comp4_p4 : (existingGrade?.p4 || 0))),
+      comp4_p1: parseField(editState.comp4_p1, existingGrade?.comp4_p1 ?? existingGrade?.p1),
+      comp4_p2: parseField(editState.comp4_p2, existingGrade?.comp4_p2 ?? existingGrade?.p2),
+      comp4_p3: parseField(editState.comp4_p3, existingGrade?.comp4_p3 ?? existingGrade?.p3),
+      comp4_p4: parseField(editState.comp4_p4, existingGrade?.comp4_p4 ?? existingGrade?.p4),
 
       // Technical Subject RAs (Resultados de Aprendizaje)
       resultadosAprendizaje: editState.resultadosAprendizaje || existingGrade?.resultadosAprendizaje || [],
@@ -1291,16 +1311,32 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
     })
       .then(res => res.json())
       .then(data => {
-        if (data.success) {
-          showNotification('Calificación registrada correctamente.', 'success');
-          // Clear the edit state for this grade/student
-          setEditingGrades(prev => {
-            const next = { ...prev };
-            delete next[gradeId || studId];
-            return next;
+        if (data.success && data.grade) {
+          showNotification('Calificación registrada y guardada en Firestore correctamente.', 'success');
+          // Update local React grades list immediately
+          setGrades(prev => {
+            const idx = prev.findIndex(g => g.id === data.grade.id || (g.estudianteId === data.grade.estudianteId && (g.materiaId === data.grade.materiaId || isSubjectNameMatch(g.materiaNombre, data.grade.materiaNombre))));
+            if (idx !== -1) {
+              const copy = [...prev];
+              copy[idx] = data.grade;
+              return copy;
+            }
+            return [...prev, data.grade];
           });
+          // Update editingGrades so inputs maintain the saved values
+          setEditingGrades(prev => ({
+            ...prev,
+            [data.grade.id]: data.grade,
+            [studId]: data.grade
+          }));
           syncData();
+        } else {
+          showNotification(data.error || 'Error al guardar la calificación.', 'error');
         }
+      })
+      .catch(err => {
+        console.error('Error saving grade:', err);
+        showNotification('Error de conexión al guardar la nota.', 'error');
       });
   };
 
@@ -1481,7 +1517,70 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    showNotification('Acta generada y descargada con éxito en HTML imprimible.', 'success');
+
+    // Generate direct PDF file using jsPDF
+    try {
+      const docPdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      docPdf.setFontSize(15);
+      docPdf.setTextColor(90, 45, 26);
+      docPdf.text('POLITÉCNICO PROF. VÍCTOR PASCUAL AGÜERO', 14, 18);
+      docPdf.setFontSize(9);
+      docPdf.setTextColor(100, 100, 100);
+      docPdf.text('Acta Oficial de Entrega y Calificación de Tareas', 14, 24);
+      
+      docPdf.setDrawColor(90, 45, 26);
+      docPdf.setLineWidth(0.5);
+      docPdf.line(14, 27, 196, 27);
+
+      docPdf.setFontSize(11);
+      docPdf.setTextColor(0, 0, 0);
+      docPdf.text(`Tarea: ${task.titulo}`, 14, 35);
+      docPdf.setFontSize(9);
+      docPdf.text(`Docente: ${task.docente || 'Profesor(a)'}`, 14, 41);
+      docPdf.text(`Asignatura: ${task.materiaNombre || 'N/A'}`, 14, 47);
+      docPdf.text(`Curso: ${taskCourse ? taskCourse.nombre : 'N/A'}`, 14, 53);
+      docPdf.text(`Fecha Cierre: ${task.fechaEntrega} (${task.horaSello || '23:59'})`, 110, 41);
+      docPdf.text(`Estudiantes Totales: ${courseStudents.length}`, 110, 47);
+      docPdf.text(`Entregados: ${countEntregados} / ${courseStudents.length} (${((countEntregados / Math.max(1, courseStudents.length)) * 100).toFixed(1)}%)`, 110, 53);
+
+      let yPos = 65;
+      docPdf.setFillColor(90, 45, 26);
+      docPdf.rect(14, yPos - 4, 182, 6, 'F');
+      docPdf.setTextColor(255, 255, 255);
+      docPdf.setFontSize(8);
+      docPdf.text('#', 16, yPos);
+      docPdf.text('Estudiante', 26, yPos);
+      docPdf.text('Matrícula', 95, yPos);
+      docPdf.text('Entregó', 130, yPos);
+      docPdf.text('Calificación', 160, yPos);
+
+      yPos += 7;
+      docPdf.setTextColor(0, 0, 0);
+
+      courseStudents.forEach((student, idx) => {
+        if (yPos > 270) {
+          docPdf.addPage();
+          yPos = 20;
+        }
+        const submission = task.entregas ? task.entregas.find((e: any) => e.estudianteId === student.id) : null;
+        const entregado = submission ? 'SÍ' : 'NO';
+        const calificacion = submission && submission.calificacion !== undefined ? `${submission.calificacion}/100` : (submission ? 'Pendiente' : '0/100');
+
+        docPdf.text(`${idx + 1}`, 16, yPos);
+        docPdf.text(`${student.nombreCompleto.substring(0, 35)}`, 26, yPos);
+        docPdf.text(`${student.matricula || 'N/A'}`, 95, yPos);
+        docPdf.text(`${entregado}`, 130, yPos);
+        docPdf.text(`${calificacion}`, 160, yPos);
+
+        yPos += 6;
+      });
+
+      docPdf.save(`Acta_Calificaciones_${task.titulo.replace(/\s+/g, '_')}.pdf`);
+    } catch (pdfErr) {
+      console.error('jsPDF generation failed:', pdfErr);
+    }
+
+    showNotification('Acta generada y descargada en formato PDF y HTML imprimible.', 'success');
   };
 
   // Student actions
@@ -2225,7 +2324,7 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
         MINISTERIO DE EDUCACIÓN
       </div>
       <h1 class="font-display text-2xl font-black text-[#5A2D1A] uppercase tracking-tight">
-        ${sysConfig?.nombreCentro || 'Liceo Científico Dr. Miguel Canela Lázaro'}
+        ${sysConfig?.nombreCentro || 'Politécnico Profesor Víctor Pascual Agüero'}
       </h1>
       <div class="text-xs text-neutral-500 font-medium">
         BOLETÍN OFICIAL DE CALIFICACIONES — AÑO ESCOLAR ${sysConfig?.anoEscolar || '2025-2026'}
@@ -2931,15 +3030,17 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
               )}
             </button>
 
-            <button
-              onClick={() => setActiveTab('carnets')}
-              className={`w-full text-left px-4 py-3 rounded-lg text-xs font-semibold tracking-wide flex items-center space-x-3 transition-all ${
-                activeTab === 'carnets' ? 'bg-[#5A2D1A] text-white' : 'text-neutral-400 hover:bg-white/5'
-              }`}
-            >
-              <IdCard className="h-4.5 w-4.5 shrink-0 text-[#D4AF37]" />
-              <span>Carnet Escolar</span>
-            </button>
+            {currentUser.role !== 'docente' && (
+              <button
+                onClick={() => setActiveTab('carnets')}
+                className={`w-full text-left px-4 py-3 rounded-lg text-xs font-semibold tracking-wide flex items-center space-x-3 transition-all ${
+                  activeTab === 'carnets' ? 'bg-[#5A2D1A] text-white' : 'text-neutral-400 hover:bg-white/5'
+                }`}
+              >
+                <IdCard className="h-4.5 w-4.5 shrink-0 text-[#D4AF37]" />
+                <span>Carnet Escolar</span>
+              </button>
+            )}
 
             {/* Administrador / Director links */}
             {(currentUser.role === 'admin' || currentUser.role === 'director') && (
@@ -3088,33 +3189,17 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                   <FileText className="h-4.5 w-4.5 shrink-0 text-[#D4AF37]" />
                   <span>Asignar Tareas</span>
                 </button>
-                <button
-                  onClick={() => setActiveTab('asistencia-reportes')}
-                  className={`w-full text-left px-4 py-3 rounded-lg text-xs font-semibold tracking-wide flex items-center space-x-3 transition-all ${
-                    activeTab === 'asistencia-reportes' ? 'bg-[#5A2D1A] text-white' : 'text-neutral-400 hover:bg-white/5'
-                  }`}
-                >
-                  <ClipboardCheck className="h-4.5 w-4.5 shrink-0 text-[#D4AF37]" />
-                  <span>Reportes de Asistencia</span>
-                </button>
-                <button
-                  onClick={() => setActiveTab('observaciones')}
-                  className={`w-full text-left px-4 py-3 rounded-lg text-xs font-semibold tracking-wide flex items-center space-x-3 transition-all ${
-                    activeTab === 'observaciones' ? 'bg-[#5A2D1A] text-white' : 'text-neutral-400 hover:bg-white/5'
-                  }`}
-                >
-                  <AlertCircle className="h-4.5 w-4.5 shrink-0 text-[#D4AF37]" />
-                  <span>Bitácora de Observaciones</span>
-                </button>
-                <button
-                  onClick={() => setActiveTab('centro-trabajo')}
-                  className={`w-full text-left px-4 py-3 rounded-lg text-xs font-semibold tracking-wide flex items-center space-x-3 transition-all ${
-                    activeTab === 'centro-trabajo' ? 'bg-[#5A2D1A] text-white' : 'text-neutral-400 hover:bg-white/5'
-                  }`}
-                >
-                  <Briefcase className="h-4.5 w-4.5 shrink-0 text-[#D4AF37]" />
-                  <span>Centro de Trabajo</span>
-                </button>
+                {isFolDocente && (
+                  <button
+                    onClick={() => setActiveTab('centro-trabajo')}
+                    className={`w-full text-left px-4 py-3 rounded-lg text-xs font-semibold tracking-wide flex items-center space-x-3 transition-all ${
+                      activeTab === 'centro-trabajo' ? 'bg-[#5A2D1A] text-white' : 'text-neutral-400 hover:bg-white/5'
+                    }`}
+                  >
+                    <Briefcase className="h-4.5 w-4.5 shrink-0 text-[#D4AF37]" />
+                    <span>Centro de Trabajo</span>
+                  </button>
+                )}
               </>
             )}
 
@@ -4062,61 +4147,68 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                     else if (currentUser.especialidad.toLowerCase().includes('comercio')) teacherFam = 'Comercio y Mercadeo';
                   }
 
-                  // If course itself has technical track, use it if teacher hasn't set family
                   const courseTechFam = getCourseTechnicalFamily(course);
-                  if (!teacherFam && courseTechFam !== 'sin_tecnica') {
-                    teacherFam = courseTechFam;
-                  }
 
-                  let displaySubjects: Subject[] = [];
+                  // 1. Build Academic Subjects for this course
+                  const rawAcadSubjsInDb = dbSubjectsForCourse.filter(s => s.tipo !== 'tecnica');
+                  const acadSubjs: Subject[] = OFFICIAL_ACADEMIC_SUBJECT_NAMES.map((aName, idx) => {
+                    const match = rawAcadSubjsInDb.find(s => isSubjectNameMatch(s.nombre, aName));
+                    if (match) return match;
+                    return {
+                      id: `sbj-acad-${selectedAdminCourseId}-${idx}`,
+                      nombre: aName,
+                      cursoId: selectedAdminCourseId,
+                      docenteId: currentUser.id,
+                      tipo: 'academica'
+                    };
+                  });
 
-                  if (isTechDocente || (teacherFam && teacherFam !== 'General' && teacherFam !== 'Ninguna')) {
-                    const famKey = (teacherFam === 'Comercio' || teacherFam === 'Comercio y Mercadeo') ? 'Comercio y Mercadeo' : 'Informatica';
-                    
-                    const catalogList = OFFICIAL_TECHNICAL_SUBJECTS[famKey]?.[courseGrade] || OFFICIAL_TECHNICAL_SUBJECTS['Informatica']?.[courseGrade] || [];
+                  // 2. Build Technical Subjects if course or teacher is technical
+                  let techSubjs: Subject[] = [];
+                  const activeTechFam = (courseTechFam !== 'sin_tecnica') 
+                    ? courseTechFam
+                    : (teacherFam && teacherFam !== 'General' && teacherFam !== 'Ninguna' ? ((teacherFam === 'Comercio' || teacherFam === 'Comercio y Mercadeo') ? 'Comercio y Mercadeo' : 'Informatica') : null);
+
+                  if (activeTechFam) {
+                    const catalogList = OFFICIAL_TECHNICAL_SUBJECTS[activeTechFam]?.[courseGrade] || OFFICIAL_TECHNICAL_SUBJECTS['Informatica']?.[courseGrade] || [];
                     const rawTechSubjs = dbSubjectsForCourse.filter(s => s.tipo === 'tecnica');
-                    const techSubjs = catalogList.map((mName, idx) => {
+                    techSubjs = catalogList.map((mName, idx) => {
                       const match = rawTechSubjs.find(s => 
                         s.nombre.toLowerCase().trim() === mName.toLowerCase().trim() ||
                         (mName.toLowerCase().includes('ofimática') && s.nombre.toLowerCase().includes('ofimática'))
                       );
                       if (match) return match;
                       return {
-                        id: `sbj-doc-${selectedAdminCourseId}-${famKey}-${idx}`,
+                        id: `sbj-doc-${selectedAdminCourseId}-${activeTechFam}-${idx}`,
                         nombre: mName,
                         cursoId: selectedAdminCourseId,
                         docenteId: currentUser.id,
                         tipo: 'tecnica' as const,
-                        familiaTecnica: famKey,
+                        familiaTecnica: activeTechFam,
                         grado: courseGrade
                       };
                     });
-                    displaySubjects = techSubjs;
-                  } else {
-                    // Academic teacher or General
-                    let acadSubjs = dbSubjectsForCourse.filter(s => s.tipo !== 'tecnica');
-                    if (acadSubjs.length === 0) {
-                      acadSubjs = OFFICIAL_ACADEMIC_SUBJECT_NAMES.map((aName, idx) => ({
-                        id: `sbj-acad-${selectedAdminCourseId}-${idx}`,
-                        nombre: aName,
-                        cursoId: selectedAdminCourseId,
-                        docenteId: currentUser.id,
-                        tipo: 'academica'
-                      }));
-                    }
-
-                    if (currentUser.especialidad && currentUser.especialidad !== 'General') {
-                      const matchSub = acadSubjs.find(s => isSubjectNameMatch(s.nombre, currentUser.especialidad!));
-                      if (matchSub) {
-                        acadSubjs = [matchSub, ...acadSubjs.filter(s => s.id !== matchSub.id)];
-                      }
-                    }
-                    displaySubjects = acadSubjs;
                   }
 
-                  const activeSubjectId = (selectedSubjectId && displaySubjects.some(s => s.id === selectedSubjectId))
-                    ? selectedSubjectId
-                    : (displaySubjects.length > 0 ? displaySubjects[0].id : '');
+                  // 3. Combine display subjects (Technical first if tech docente, else Academic first)
+                  const displaySubjects: Subject[] = isTechDocente
+                    ? [...techSubjs, ...acadSubjs]
+                    : [...acadSubjs, ...techSubjs];
+
+                  // 4. Find active subject prioritizing user specialty match
+                  let activeSubjectId = '';
+                  if (selectedSubjectId && displaySubjects.some(s => s.id === selectedSubjectId)) {
+                    activeSubjectId = selectedSubjectId;
+                  } else {
+                    const specialtyMatch = currentUser.especialidad 
+                      ? displaySubjects.find(s => isSubjectNameMatch(s.nombre, currentUser.especialidad!))
+                      : null;
+                    if (specialtyMatch) {
+                      activeSubjectId = specialtyMatch.id;
+                    } else if (displaySubjects.length > 0) {
+                      activeSubjectId = displaySubjects[0].id;
+                    }
+                  }
 
                   const selectedSubject = displaySubjects.find(s => s.id === activeSubjectId) || displaySubjects[0];
 
@@ -4373,33 +4465,43 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
 
                           {activeSubjectId ? (
                             <div className="space-y-6">
-                              {/* Selector de Competencia Activa */}
-                              <div className="bg-neutral-900/60 border border-neutral-800 p-5 rounded-2xl space-y-3">
-                                <div>
-                                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#D4AF37] block">Paso 1: Seleccione la Competencia Activa</span>
-                                  <p className="text-[11px] text-neutral-400">Las notas rápidas ingresadas en la fila de cada alumno se registrarán para la competencia que tenga seleccionada aquí.</p>
+                              {/* Selector / Indicator depending on subject type */}
+                              {selectedSubject?.tipo === 'tecnica' ? (
+                                <div className="bg-neutral-900/60 border border-neutral-800 p-5 rounded-2xl space-y-2">
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#D4AF37]">Módulo Técnico Profesional: Evaluación por Resultados de Aprendizaje (RA)</span>
+                                    <span className="text-[10px] bg-[#D4AF37]/20 text-[#D4AF37] px-2 py-0.5 rounded font-bold uppercase">{selectedSubject.familiaTecnica || 'TÉCNICA'}</span>
+                                  </div>
+                                  <p className="text-[11px] text-neutral-400">Ingrese las notas de cada Resultado de Aprendizaje (RA1 al RA8). El sistema calculará automáticamente la Nota Final Técnica de 0 a 100.</p>
                                 </div>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                                  {COMPETENCIAS.map((comp) => (
-                                    <button
-                                      key={comp.id}
-                                      onClick={() => setSelectedCompetencyIndex(comp.id)}
-                                      className={`p-2.5 text-left text-[11px] font-bold rounded-xl border transition-all cursor-pointer flex items-start space-x-2 ${
-                                        selectedCompetencyIndex === comp.id
-                                          ? 'bg-[#D4AF37]/10 text-white border-[#D4AF37]'
-                                          : 'bg-neutral-950 text-neutral-400 border-neutral-800 hover:text-white hover:border-neutral-700'
-                                      }`}
-                                    >
-                                      <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 mt-0.5 ${
-                                        selectedCompetencyIndex === comp.id ? 'bg-[#D4AF37] text-neutral-950' : 'bg-neutral-900 text-neutral-500'
-                                      }`}>
-                                        {comp.id}
-                                      </span>
-                                      <span className="line-clamp-2 leading-tight">{comp.label}</span>
-                                    </button>
-                                  ))}
+                              ) : (
+                                <div className="bg-neutral-900/60 border border-neutral-800 p-5 rounded-2xl space-y-3">
+                                  <div>
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#D4AF37] block">Paso 1: Seleccione la Competencia Activa</span>
+                                    <p className="text-[11px] text-neutral-400">Las notas rápidas ingresadas en la fila de cada alumno se registrarán para la competencia que tenga seleccionada aquí.</p>
+                                  </div>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                                    {COMPETENCIAS.map((comp) => (
+                                      <button
+                                        key={comp.id}
+                                        onClick={() => setSelectedCompetencyIndex(comp.id)}
+                                        className={`p-2.5 text-left text-[11px] font-bold rounded-xl border transition-all cursor-pointer flex items-start space-x-2 ${
+                                          selectedCompetencyIndex === comp.id
+                                            ? 'bg-[#D4AF37]/10 text-white border-[#D4AF37]'
+                                            : 'bg-neutral-950 text-neutral-400 border-neutral-800 hover:text-white hover:border-neutral-700'
+                                        }`}
+                                      >
+                                        <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 mt-0.5 ${
+                                          selectedCompetencyIndex === comp.id ? 'bg-[#D4AF37] text-neutral-950' : 'bg-neutral-900 text-neutral-500'
+                                        }`}>
+                                          {comp.id}
+                                        </span>
+                                        <span className="line-clamp-2 leading-tight">{comp.label}</span>
+                                      </button>
+                                    ))}
+                                  </div>
                                 </div>
-                              </div>
+                              )}
 
                               {/* Alumnos List */}
                               <div className="space-y-4">
@@ -4409,18 +4511,22 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                                   
                                   const compKeyPref = `comp${selectedCompetencyIndex}_`;
                                   const isExpanded = expandedGradeStudentId === stud.id;
+                                  const isTech = selectedSubject?.tipo === 'tecnica';
 
                                   // Calculate temporary averages for display
                                   const getVal = (field: string, dflt: number) => {
-                                    return currentEdit[field as keyof Grade] !== undefined 
-                                      ? Number(currentEdit[field as keyof Grade]) 
-                                      : (grade ? Number(grade[field as keyof Grade] || 0) : dflt);
+                                    const val = currentEdit[field as keyof Grade];
+                                    if (val !== undefined && val !== null && val !== '') return Number(val);
+                                    if (grade && grade[field as keyof Grade] !== undefined && grade[field as keyof Grade] !== null) {
+                                      return Number(grade[field as keyof Grade]);
+                                    }
+                                    return dflt;
                                   };
 
                                   const tempPc = (cIdx: number) => {
                                     const pref = `comp${cIdx}_`;
-                                    const vals = [getVal(`${pref}p1`, 0), getVal(`${pref}p2`, 0), getVal(`${pref}p3`, 0), getVal(`${pref}p4`, 0)].filter(v => v > 0);
-                                    return vals.length > 0 ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : (grade ? Number(grade[`pc${cIdx}` as keyof Grade] || 0) : 0);
+                                    const vals = [getVal(`${pref}p1`, -1), getVal(`${pref}p2`, -1), getVal(`${pref}p3`, -1), getVal(`${pref}p4`, -1)].filter(v => v >= 0);
+                                    return vals.length > 0 ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : (grade && grade[`pc${cIdx}` as keyof Grade] !== undefined ? Number(grade[`pc${cIdx}` as keyof Grade]) : 0);
                                   };
 
                                   const tempPc1 = tempPc(1);
@@ -4428,8 +4534,18 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                                   const tempPc3 = tempPc(3);
                                   const tempPc4 = tempPc(4);
 
-                                  const tempPcList = [tempPc1, tempPc2, tempPc3, tempPc4].filter(p => p > 0);
-                                  const tempPromedio = tempPcList.length > 0 ? Math.round(tempPcList.reduce((a, b) => a + b, 0) / tempPcList.length) : (grade ? grade.promedio : 0);
+                                  const tempPcList = [tempPc1, tempPc2, tempPc3, tempPc4].filter(p => p >= 0);
+                                  let tempPromedio = tempPcList.length > 0 ? Math.round(tempPcList.reduce((a, b) => a + b, 0) / tempPcList.length) : (grade ? grade.promedio : 0);
+
+                                  // If technical, calculate RA average
+                                  let techAverage = 0;
+                                  if (isTech) {
+                                    const raVals = ['ra1', 'ra2', 'ra3', 'ra4', 'ra5', 'ra6', 'ra7', 'ra8']
+                                      .map(key => getVal(key, -1))
+                                      .filter(v => v >= 0);
+                                    techAverage = raVals.length > 0 ? Math.round(raVals.reduce((a, b) => a + b, 0) / raVals.length) : (grade?.notaFinalTecnica ?? 0);
+                                    tempPromedio = techAverage;
+                                  }
 
                                   return (
                                     <div key={stud.id} className="bg-neutral-900/40 border border-neutral-800 p-4 rounded-xl space-y-4">
@@ -4442,63 +4558,100 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                                           </div>
                                         </div>
 
-                                        {/* Inputs of Grades for ACTIVE Competency */}
-                                        <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 max-w-lg w-full">
-                                          {['p1', 'p2', 'p3', 'p4'].map(p => {
-                                            const fieldKey = `${compKeyPref}${p}`;
-                                            const displayValue = currentEdit[fieldKey as keyof Grade] !== undefined 
-                                              ? currentEdit[fieldKey as keyof Grade] 
-                                              : (grade ? (grade[fieldKey as keyof Grade] || '') : '');
+                                        {/* Inputs of Grades: Technical (RAs) or Academic (Periods) */}
+                                        {isTech ? (
+                                          <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 max-w-xl w-full">
+                                            {['ra1', 'ra2', 'ra3', 'ra4', 'ra5', 'ra6', 'ra7', 'ra8'].map((raKey, rIdx) => {
+                                              const rawVal = currentEdit[raKey as keyof Grade] !== undefined
+                                                ? currentEdit[raKey as keyof Grade]
+                                                : (grade && grade[raKey as keyof Grade] !== undefined && grade[raKey as keyof Grade] !== null ? grade[raKey as keyof Grade] : '');
+                                              const displayVal = rawVal !== undefined && rawVal !== null ? rawVal : '';
 
-                                            return (
-                                              <div key={p}>
-                                                <span className="text-[9px] uppercase tracking-wider text-neutral-500 font-bold block mb-1 text-center">{p}</span>
-                                                <input 
-                                                  type="number"
-                                                  min="0"
-                                                  max="100"
-                                                  value={displayValue}
-                                                  onChange={(e) => {
-                                                    const val = e.target.value === '' ? '' : Number(e.target.value);
-                                                    setEditingGrades(prev => ({
-                                                      ...prev,
-                                                      [grade?.id || stud.id]: {
-                                                        ...prev[grade?.id || stud.id],
-                                                        [fieldKey]: val
-                                                      }
-                                                    }));
-                                                  }}
-                                                  className="w-full text-center bg-neutral-950 border border-neutral-800 rounded-lg py-1.5 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
-                                                />
+                                              return (
+                                                <div key={raKey}>
+                                                  <span className="text-[9px] uppercase tracking-wider text-[#D4AF37] font-bold block mb-1 text-center">RA{rIdx + 1}</span>
+                                                  <input
+                                                    type="number"
+                                                    min="0"
+                                                    max="100"
+                                                    value={displayVal}
+                                                    onChange={(e) => {
+                                                      const val = e.target.value === '' ? '' : Number(e.target.value);
+                                                      setEditingGrades(prev => ({
+                                                        ...prev,
+                                                        [grade?.id || stud.id]: {
+                                                          ...prev[grade?.id || stud.id],
+                                                          [raKey]: val
+                                                        }
+                                                      }));
+                                                    }}
+                                                    className="w-full text-center bg-neutral-950 border border-neutral-800 rounded-lg py-1.5 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+                                                  />
+                                                </div>
+                                              );
+                                            })}
+                                          </div>
+                                        ) : (
+                                          <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 max-w-lg w-full">
+                                            {['p1', 'p2', 'p3', 'p4'].map(p => {
+                                              const fieldKey = `${compKeyPref}${p}`;
+                                              const rawVal = currentEdit[fieldKey as keyof Grade] !== undefined 
+                                                ? currentEdit[fieldKey as keyof Grade] 
+                                                : (grade && grade[fieldKey as keyof Grade] !== undefined && grade[fieldKey as keyof Grade] !== null ? grade[fieldKey as keyof Grade] : '');
+                                              const displayValue = rawVal !== undefined && rawVal !== null ? rawVal : '';
+
+                                              return (
+                                                <div key={p}>
+                                                  <span className="text-[9px] uppercase tracking-wider text-neutral-500 font-bold block mb-1 text-center">{p}</span>
+                                                  <input 
+                                                    type="number"
+                                                    min="0"
+                                                    max="100"
+                                                    value={displayValue}
+                                                    onChange={(e) => {
+                                                      const val = e.target.value === '' ? '' : Number(e.target.value);
+                                                      setEditingGrades(prev => ({
+                                                        ...prev,
+                                                        [grade?.id || stud.id]: {
+                                                          ...prev[grade?.id || stud.id],
+                                                          [fieldKey]: val
+                                                        }
+                                                      }));
+                                                    }}
+                                                    className="w-full text-center bg-neutral-950 border border-neutral-800 rounded-lg py-1.5 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+                                                  />
+                                                </div>
+                                              );
+                                            })}
+                                            
+                                            <div className="hidden sm:block text-center bg-neutral-950/40 p-1 rounded-lg border border-neutral-800/40">
+                                              <span className="text-[8px] uppercase tracking-wider text-[#D4AF37] font-bold block mb-0.5">Prom C{selectedCompetencyIndex}</span>
+                                              <div className="text-[11px] font-bold text-white">
+                                                {tempPc(selectedCompetencyIndex) || '-'}
                                               </div>
-                                            );
-                                          })}
-                                          
-                                          <div className="hidden sm:block text-center bg-neutral-950/40 p-1 rounded-lg border border-neutral-800/40">
-                                            <span className="text-[8px] uppercase tracking-wider text-[#D4AF37] font-bold block mb-0.5">Prom C{selectedCompetencyIndex}</span>
-                                            <div className="text-[11px] font-bold text-white">
-                                              {tempPc(selectedCompetencyIndex) || '-'}
                                             </div>
-                                          </div>
 
-                                          <div className="hidden sm:block text-center bg-[#D4AF37]/5 p-1 rounded-lg border border-[#D4AF37]/10">
-                                            <span className="text-[8px] uppercase tracking-wider text-[#D4AF37] font-bold block mb-0.5">Calif. Final</span>
-                                            <div className="text-[11px] font-black text-[#D4AF37]">
-                                              {tempPromedio || '-'}
+                                            <div className="hidden sm:block text-center bg-[#D4AF37]/5 p-1 rounded-lg border border-[#D4AF37]/10">
+                                              <span className="text-[8px] uppercase tracking-wider text-[#D4AF37] font-bold block mb-0.5">Calif. Final</span>
+                                              <div className="text-[11px] font-black text-[#D4AF37]">
+                                                {tempPromedio || '-'}
+                                              </div>
                                             </div>
                                           </div>
-                                        </div>
+                                        )}
 
                                         <div className="flex items-center justify-between md:justify-end gap-2 border-t md:border-t-0 border-neutral-800 pt-3 md:pt-0 shrink-0">
-                                          <button
-                                            type="button"
-                                            onClick={() => setExpandedGradeStudentId(isExpanded ? null : stud.id)}
-                                            className="text-[10px] font-bold text-neutral-400 hover:text-white bg-neutral-850 px-2.5 py-2 rounded-lg border border-neutral-800 hover:border-neutral-700 transition-colors flex items-center space-x-1 cursor-pointer"
-                                            title="Ver Matriz Completa de Competencias"
-                                          >
-                                            <Eye className="h-3 w-3" />
-                                            <span>{isExpanded ? 'Ocultar Matriz' : 'Ver Matriz'}</span>
-                                          </button>
+                                          {!isTech && (
+                                            <button
+                                              type="button"
+                                              onClick={() => setExpandedGradeStudentId(isExpanded ? null : stud.id)}
+                                              className="text-[10px] font-bold text-neutral-400 hover:text-white bg-neutral-850 px-2.5 py-2 rounded-lg border border-neutral-800 hover:border-neutral-700 transition-colors flex items-center space-x-1 cursor-pointer"
+                                              title="Ver Matriz Completa de Competencias"
+                                            >
+                                              <Eye className="h-3 w-3" />
+                                              <span>{isExpanded ? 'Ocultar Matriz' : 'Ver Matriz'}</span>
+                                            </button>
+                                          )}
                                           
                                           <span className={`text-[10px] font-bold uppercase px-2 py-1.5 rounded-md ${
                                             tempPromedio >= 70 ? 'bg-emerald-950/40 text-emerald-400 border border-emerald-900/50' : 'bg-red-950/40 text-red-400 border border-red-900/50'
@@ -4515,7 +4668,7 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                                       </div>
 
                                       {/* Collapsible 4x4 matrix for editing all competencies */}
-                                      {isExpanded && (
+                                      {!isTech && isExpanded && (
                                         <div className="mt-4 pt-4 border-t border-neutral-800 bg-neutral-950/80 p-4 rounded-xl space-y-4 animate-in fade-in slide-in-from-top-2 duration-250">
                                           <div className="flex items-center justify-between pb-2 border-b border-neutral-800">
                                             <h4 className="text-[11px] font-bold text-[#D4AF37] uppercase tracking-wider flex items-center space-x-2">
@@ -4545,9 +4698,10 @@ export default function ERPDashboard({ currentUser, onLogout, onReturnToWeb }: E
                                                       </td>
                                                       {['p1', 'p2', 'p3', 'p4'].map(p => {
                                                         const fKey = `${cPref}${p}`;
-                                                        const val = currentEdit[fKey as keyof Grade] !== undefined 
+                                                        const rawVal = currentEdit[fKey as keyof Grade] !== undefined 
                                                           ? currentEdit[fKey as keyof Grade] 
-                                                          : (grade ? (grade[fKey as keyof Grade] || '') : '');
+                                                          : (grade && grade[fKey as keyof Grade] !== undefined && grade[fKey as keyof Grade] !== null ? grade[fKey as keyof Grade] : '');
+                                                        const val = rawVal !== undefined && rawVal !== null ? rawVal : '';
 
                                                         return (
                                                           <td key={p} className="py-2 px-1 text-center">
@@ -7403,7 +7557,7 @@ service cloud.firestore {
                     <div className="space-y-6">
                       <div className="border-b border-neutral-800 pb-4">
                         <h3 className="text-sm font-display font-bold text-[#D4AF37]">Sobre Nosotros - Identidad Institucional</h3>
-                        <p className="text-[11px] text-neutral-500 font-light mt-0.5">Modifique la información base del liceo: visión, misión, historia y el mensaje oficial de la Dirección.</p>
+                        <p className="text-[11px] text-neutral-500 font-light mt-0.5">Modifique la información base del politécnico: visión, misión, historia y el mensaje oficial de la Dirección.</p>
                       </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
